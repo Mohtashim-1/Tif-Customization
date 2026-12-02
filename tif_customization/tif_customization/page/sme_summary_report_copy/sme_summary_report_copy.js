@@ -823,18 +823,19 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						hint: __("Marketing Visit + Follow up Visit + Monitoring Visit (M&E)"),
 					},
 					{
-						label: __("Marketing Visit"),
-						value: this.fmt(k.marketing != null ? k.marketing : k.new),
-						style: "new",
-						metric: "marketing",
-						hint: __("New marketing / registration visits (same as Activity → Marketing Visit)"),
-					},
-					{
 						label: __("Number of School"),
-						value: this.fmt(cint(k.followup) + cint(k.new)),
+						value: this.fmt(
+							k.number_of_school != null ? k.number_of_school : cint(k.followup) + cint(k.new)
+						),
 						style: "followup",
 						cardKind: "school_visit_officers",
-						hint: __("Follow up Visit + Marketing Visit schools in this period."),
+						hint:
+							k.number_of_school != null
+								? __("Unique schools in Marketing Visits ({0}) + unique schools in Monitoring Visits ({1}).", [
+										this.fmt(k.unique_marketing_schools),
+										this.fmt(k.unique_me_schools),
+								  ])
+								: __("Follow up Visit + Marketing Visit schools in this period."),
 					},
 					{
 						label: __("New Active Registered School"),
@@ -982,7 +983,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							cardKind: "schools_monthly",
 							outcomeFy: true,
 							hint: __(
-								"Click for month-wise Number of School breakup (Follow up + Marketing / New visits)."
+								"Click for month-wise Number of School breakup (unique schools in Marketing visits + unique schools in Monitoring visits, per month)."
 							),
 						},
 					],
@@ -1614,7 +1615,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			d.fields_dict.html.$wrapper.html(`
 				<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
 					${__(
-						"Number of School = distinct schools with Follow up / Marketing (New) / Registration visits in that month. Total Schools = Active + Active New + Model 0 (no double-count within the month)."
+						"Number of School = unique schools in Marketing visits + unique schools in Monitoring (M&E) visits in that month. Total Schools = Active + Active New + Model 0 (no double-count within the month)."
 					)}
 					<br>${__("Period")}: <strong>${frappe.utils.escape_html(
 						frappe.datetime.str_to_user(res.from_date || "")
@@ -2128,6 +2129,8 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 								const key = frappe.utils.escape_html(o.key || "");
 								return `<tr>
 							<td>${frappe.utils.escape_html(o.label || o.employee_name || "")}</td>
+							<td class="text-right">${this.fmt(o.marketing_schools)}</td>
+							<td class="text-right">${this.fmt(o.me_schools)}</td>
 							<td class="text-right">
 								<a href="#" class="sme-officer-school-count" data-officer-key="${key}" title="${__(
 									"Click for school details",
@@ -2137,8 +2140,12 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						</tr>`;
 							})
 							.join("")
-					: `<tr><td colspan="3" class="text-muted text-center">${__("No school visits in this period")}</td></tr>`;
-				const sumSchools = officers.reduce((a, o) => a + cint(o.school_count), 0);
+					: `<tr><td colspan="5" class="text-muted text-center">${__("No school visits in this period")}</td></tr>`;
+				// Unique across all SMEs (a school visited by two SMEs counts once), same as the card.
+				const sumSchools =
+					detail.number_of_school != null
+						? cint(detail.number_of_school)
+						: officers.reduce((a, o) => a + cint(o.school_count), 0);
 				const sumVisits = officers.reduce((a, o) => a + cint(o.visit_count), 0);
 				const d = new frappe.ui.Dialog({
 					title: this.card_dialog_title(__("Number of School Visit"), sumVisits),
@@ -2151,13 +2158,15 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
 						${__("Visit Date")}: ${frappe.utils.escape_html(frappe.datetime.str_to_user(detail.from_date || ""))}
 						– ${frappe.utils.escape_html(frappe.datetime.str_to_user(detail.to_date || ""))}
-						<br>${__("Follow up Visit + New School Visit. Each count is how many schools that SME visited. Click the count for school details. A school name visited more than once is highlighted.")}
+						<br>${__("Number of School = unique schools in Marketing Visits + unique schools in Monitoring Visits (M&E). Each SME row counts the schools that SME visited; the total counts each school once across all SMEs. Click a count for school details. A school name visited more than once is highlighted.")}
 					</p>
 					<div class="table-responsive" style="max-height:420px;overflow:auto;">
 						<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
 							<thead>
 								<tr>
 									<th>${__("SME")}</th>
+									<th class="text-right">${__("Marketing schools")}</th>
+									<th class="text-right">${__("M&E schools")}</th>
 									<th class="text-right">${__("Schools")}</th>
 									<th class="text-right">${__("Visits")}</th>
 								</tr>
@@ -2165,7 +2174,9 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							<tbody>${body}</tbody>
 							<tfoot>
 								<tr>
-									<th>${__("Total")}</th>
+									<th>${__("Total (unique)")}</th>
+									<th class="text-right">${this.fmt(detail.unique_marketing_schools)}</th>
+									<th class="text-right">${this.fmt(detail.unique_me_schools)}</th>
 									<th class="text-right">${this.fmt(sumSchools)}</th>
 									<th class="text-right">${this.fmt(sumVisits)}</th>
 								</tr>
@@ -2232,8 +2243,13 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 								: `${frappe.utils.escape_html(schoolName || "—")}${
 										cint(s.duplicate) ? dupBadge : ""
 								  }`;
+						const kindTag = s.kind
+							? `<span style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:700;${
+									s.kind === "me" ? "background:#ede9fe;color:#6d28d9;" : "background:#ccfbf1;color:#0f766e;"
+							  }">${s.kind === "me" ? __("M&E") : __("Marketing")}</span>`
+							: "";
 						return `<tr style="${highlight}">
-							<td>${schoolCell}</td>
+							<td>${schoolCell}${kindTag}</td>
 							<td>${frappe.utils.escape_html(s.province || "—")}</td>
 							<td>${frappe.utils.escape_html(s.area || "—")}</td>
 							<td class="text-right">${this.fmt(s.visit_count)}</td>

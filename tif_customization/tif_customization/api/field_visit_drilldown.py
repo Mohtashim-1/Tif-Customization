@@ -247,7 +247,8 @@ def _metric_condition(metric: str, alias: str = "fv") -> str:
 	if m == "academic_task":
 		return f"{a}.type IN ('Academic Task', 'Academic', 'Academic / Other Official Tasks')"
 	if m == "other_official":
-		return f"{a}.type = 'Other Official Tasks'"
+		# Other Official Tasks KPI includes Internal Meetings.
+		return f"{a}.type IN ('Other Official Tasks', 'Internal Meeting')"
 	if m in ("academic",):
 		return f"{a}.type IN ('Academic Task', 'Academic', 'Other Official Tasks', 'Academic / Other Official Tasks', 'Other')"
 	if m == "other":
@@ -1861,7 +1862,6 @@ def get_schools_monthly_breakup(filters=None):
 		f"NOT ({registered_school_sql('fv')}) AND ({school_field_visit_type_sql('fv')})"
 	)
 	new_sql = _metric_condition("new_schools", "fv")
-	number_sql = _number_of_school_sql("fv")
 	named = _has_named_school_sql("fv")
 
 	conditions = [
@@ -1911,7 +1911,8 @@ def get_schools_monthly_breakup(filters=None):
 		SELECT
 			DATE_FORMAT({visit_day}, '%%Y-%%m') AS month_key,
 			LOWER(TRIM({school_expr})) AS school_key,
-			MAX(CASE WHEN ({number_sql}) THEN 1 ELSE 0 END) AS is_number,
+			MAX(CASE WHEN fv.type IN ('Marketing', 'Visits', 'Registration of New Schools') THEN 1 ELSE 0 END) AS is_marketing,
+			MAX(CASE WHEN fv.type = 'M&E' THEN 1 ELSE 0 END) AS is_me,
 			MAX(CASE WHEN ({active_sql}) THEN 1 ELSE 0 END) AS is_active,
 			MAX(CASE WHEN ({new_sql}) THEN 1 ELSE 0 END) AS is_new,
 			MAX(CASE WHEN ({model0_sql}) THEN 1 ELSE 0 END) AS is_model0
@@ -1933,8 +1934,9 @@ def get_schools_monthly_breakup(filters=None):
 			key,
 			{"number_of_school": 0, "active": 0, "active_new": 0, "model_0": 0, "total": 0},
 		)
-		if cint(r.is_number):
-			bucket["number_of_school"] += 1
+		# Number of School = unique schools in marketing visits + unique schools in M&E visits
+		# (same rule as the SME and Supervisor Report card).
+		bucket["number_of_school"] += cint(r.is_marketing) + cint(r.is_me)
 		is_new = cint(r.is_new)
 		is_active = cint(r.is_active)
 		is_model0 = cint(r.is_model0)

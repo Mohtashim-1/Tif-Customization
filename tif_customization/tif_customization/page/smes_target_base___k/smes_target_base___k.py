@@ -487,7 +487,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit` fv
 		WHERE {ds_fv}
-		AND fv.type = 'Other Official Tasks'
+		AND fv.type IN ('Other Official Tasks', 'Internal Meeting')
 		AND {visit_day} BETWEEN %(from_date)s AND %(to_date)s
 		{"AND " + staff_match if staff else ""}
 		""",

@@ -108,6 +108,20 @@ const locked = computed(() =>
 	["Pending COO Approval", "Approved", "Finalized"].includes(status.value)
 );
 const canSave = computed(() => props.canEdit && !locked.value && status.value !== "Finalized");
+/** FO rows shown on Amend Payroll are editable while their own 21–20 period is open. */
+const foCanSave = computed(
+	() =>
+		props.canEdit &&
+		!!foSheet.value &&
+		!["Pending COO Approval", "Approved", "Finalized"].includes(foPeriod.value?.status || "Draft")
+);
+function rowEditable(r) {
+	if (r.has_issue) return false;
+	return r._fo ? foCanSave.value : canSave.value;
+}
+function recalcAny(r) {
+	recalcRow(r, r._fo ? foSheet.value : sheet.value);
+}
 
 const flatRows = computed(() => {
 	const sections = sheet.value?.sections || [];
@@ -353,18 +367,24 @@ function ensureAmountFilters(keys) {
 	}
 }
 
-function buildPayload() {
+/**
+ * fo=false → main-period rows; fo=true → Field Officer rows (saved to their own
+ * 21–20 period, using that sheet's components).
+ */
+function buildPayload(fo = false) {
 	const variable_entries = [];
 	const payment_entries = [];
 	const employees = [];
+	const src = fo ? foSheet.value : sheet.value;
 	const earnDed = [
-		...(sheet.value?.earnings || []),
-		...(sheet.value?.deductions || []).filter((c) => !c.readonly),
+		...(src?.earnings || []),
+		...(src?.deductions || []).filter((c) => !c.readonly),
 	];
-	const hasArrear2 = (sheet.value?.salary_columns || []).some((c) => c.key === "arrear_2");
+	const hasArrear2 = (src?.salary_columns || []).some((c) => c.key === "arrear_2");
 
 	for (const r of flatRows.value) {
-		if (r._type !== "row" || r._fo) continue; // FO rows belong to their own 21–20 period
+		if (r._type !== "row" || !!r._fo !== fo) continue;
+		if (fo && r.has_issue) continue;
 		employees.push(r.employee);
 		for (const col of earnDed) {
 			if (col.key === "pf") continue;
@@ -465,7 +485,9 @@ function recalcRow(row, src = sheet.value) {
 }
 
 /** Editable employee rows only (skip section headers) for Excel-style nav */
-const navRows = computed(() => filteredRows.value.filter((r) => r._type === "row" && !r._fo));
+const navRows = computed(() =>
+	filteredRows.value.filter((r) => r._type === "row" && rowEditable(r))
+);
 
 const navIndexByEmployee = computed(() => {
 	const map = Object.create(null);
@@ -510,7 +532,7 @@ function onCellKeydown(e, rowIdx, colIdx, row) {
 	if (key === "ArrowUp" || key === "ArrowDown" || isEnter || isTab) {
 		e.preventDefault();
 		e.stopPropagation();
-		if (row) recalcRow(row);
+		if (row) recalcAny(row);
 
 		let nextRow = rowIdx;
 		let nextCol = colIdx;
@@ -557,7 +579,7 @@ function onCellKeydown(e, rowIdx, colIdx, row) {
 		const jumpRight = key === "ArrowRight" && (atEnd || allSelected);
 		if (jumpLeft || jumpRight) {
 			e.preventDefault();
-			if (row) recalcRow(row);
+			if (row) recalcAny(row);
 			focusNavCell(rowIdx, key === "ArrowLeft" ? colIdx - 1 : colIdx + 1);
 		}
 	}
@@ -715,6 +737,22 @@ async function run(action, extra = {}) {
 			args.employees = JSON.stringify(payload.employees);
 		}
 		let res;
+		// Field Officer rows edited here are saved as a draft on their own 21–20 period
+		// first, so a main-sheet save/submit never drops them.
+		let foMsg = "";
+		if (["save", "submit", "finalize"].includes(action) && foCanSave.value && foPeriod.value) {
+			const fp = buildPayload(true);
+			if (fp.payment_entries.length) {
+				await apiPost(m("save_draft"), {
+					company: props.company || sheet.value?.company_id,
+					start_date: foPeriod.value.start_date,
+					end_date: foPeriod.value.end_date,
+					payment_entries: JSON.stringify(fp.payment_entries),
+					variable_entries: JSON.stringify(fp.variable_entries),
+				});
+				foMsg = ` Field officers saved to ${foPeriod.value.label || "their 21–20 period"}.`;
+			}
+		}
 		if (action === "save") res = await apiPost(m("save_draft"), args);
 		else if (action === "submit") res = await apiPost(m("submit_for_approval"), args);
 		else if (action === "withdraw") res = await apiPost(m("withdraw_period"), args);
@@ -727,7 +765,7 @@ async function run(action, extra = {}) {
 		else if (action === "load_roster") {
 			res = await apiPost(m("load_employees"), { ...args, force: 1 });
 		}
-		ok.value = res?.message || "Done.";
+		ok.value = (res?.message || "Done.") + foMsg;
 		await load();
 	} catch (e) {
 		error.value = e.message || String(e);
@@ -1025,7 +1063,11 @@ onMounted(async () => {
 									>
 										{{ r.label }}
 										<span v-if="r._fo" class="wb-fo-note">
-											read-only here · edit in Field Officers menu
+											{{
+												foCanSave
+													? "editable here · Save draft saves them to their own 21–20 period"
+													: `read-only · 21–20 period is ${foPeriod?.status || "locked"}`
+											}}
 										</span>
 									</td>
 								</tr>
@@ -1054,7 +1096,7 @@ onMounted(async () => {
 											<span
 												v-if="r._fo"
 												class="wb-fo-tag"
-												:title="`Edit in the Field Officers menu · period ${r._fo_status}`"
+												:title="`21–20 period · ${r._fo_status}`"
 												>Field Officer · 21–20</span
 											>
 										</div>
@@ -1070,7 +1112,7 @@ onMounted(async () => {
 										:class="{ 'wb-ro-col': !col.editable }"
 									>
 										<input
-											v-if="col.editable && canSave && !r.has_issue && !r._fo"
+											v-if="col.editable && rowEditable(r)"
 											v-model.number="r.amounts[col.key]"
 											class="cell"
 											type="text"
@@ -1086,8 +1128,8 @@ onMounted(async () => {
 													r
 												)
 											"
-											@input="recalcRow(r)"
-											@change="recalcRow(r)"
+											@input="recalcAny(r)"
+											@change="recalcAny(r)"
 											@focus="$event.target.select()"
 											@wheel="onCellWheel"
 										/>
@@ -1099,7 +1141,7 @@ onMounted(async () => {
 									</td>
 									<td>
 										<select
-											v-if="canSave && !r._fo"
+											v-if="rowEditable(r) || (canSave && !r._fo)"
 											v-model="r.payment.payment_mode"
 											class="wb-mode"
 											:data-nav-row="navIndexByEmployee[r.employee]"

@@ -504,10 +504,15 @@ def get_report_data(filters=None):
 	default_expected = expected_points_by_region.get(region) or expected_points_by_region["karachi"]
 	rows = []
 	totals = defaultdict(float)
+	mk_schools_all, me_schools_all = set(), set()
 
 	for staff in staff_rows:
 		key = staff["key"]
 		stats = visit_stats.get(key) or {}
+		mk_schools = stats.get("_mk_schools") or set()
+		me_schools = stats.get("_me_schools") or set()
+		mk_schools_all |= mk_schools
+		me_schools_all |= me_schools
 		followup = cint(stats.get("followup") or 0)
 		new = cint(stats.get("new") or 0)
 		marketing = cint(stats.get("marketing") or 0)
@@ -557,6 +562,7 @@ def get_report_data(filters=None):
 			"new": new,
 			"marketing": marketing,
 			"marketing_new": marketing_new,
+			"number_of_school": len(mk_schools) + len(me_schools),
 			"model_a": model_a,
 			"model_b": model_b,
 			"model_c": model_c,
@@ -853,6 +859,10 @@ def get_report_data(filters=None):
 			"co_curricular": cint(totals.get("co_curricular") or 0),
 			"marketing": cint(totals.get("marketing") or 0),
 			"marketing_new": cint(totals.get("marketing_new") or 0),
+			# Number of School = unique schools in marketing visits + unique schools in M&E visits.
+			"number_of_school": len(mk_schools_all) + len(me_schools_all),
+			"unique_marketing_schools": len(mk_schools_all),
+			"unique_me_schools": len(me_schools_all),
 			"me": cint(totals.get("me") or 0),
 			"training": cint(totals.get("workshop") or 0),
 			# Same as Overview card / SME Summary dialog: Marketing + Follow up + M&E
@@ -1061,12 +1071,8 @@ def get_followup_schools_by_officer(filters=None):
 	conditions = [
 		"fv.docstatus = 1",
 		f"{visit_day} BETWEEN %(from_date)s AND %(to_date)s",
-		# Matches Number of School card: Follow up Visit + New School Visit.
-		"""(
-			fv.type = 'Visits'
-			OR fv.type = 'Registration of New Schools'
-			OR (fv.type = 'Marketing' AND IFNULL(fv.marketing_visit_category, '') = 'New')
-		)""",
+		# Matches Number of School card: all marketing visits + M&E visits.
+		"fv.type IN ('Marketing', 'Visits', 'Registration of New Schools', 'M&E')",
 	]
 	params = {"from_date": from_date, "to_date": to_date}
 	province = (filters.get("province") or "").strip()
@@ -1116,20 +1122,24 @@ def get_followup_schools_by_officer(filters=None):
 
 	by_officer = {}
 	name_counts = {}
+	mk_all, me_all = set(), set()
 	for row in rows:
 		staff_key = _resolve_staff_key(row, index)
 		if not staff_key:
 			continue
 		school = (row.get("school") or "").strip()
 		norm = " ".join(school.lower().split())
+		kind = "me" if row.get("type") == "M&E" else "marketing"
 		if norm:
 			name_counts[norm] = name_counts.get(norm, 0) + 1
+			(me_all if kind == "me" else mk_all).add(norm)
 		bucket = by_officer.setdefault(staff_key, {})
-		school_key = norm or "__blank__"
+		school_key = f"{kind}::{norm or '__blank__'}"
 		school_bucket = bucket.setdefault(
 			school_key,
 			{
 				"school": school,
+				"kind": kind,
 				"province": (row.get("province") or "").strip(),
 				"area": (row.get("area") or "").strip(),
 				"visits": [],
@@ -1151,10 +1161,13 @@ def get_followup_schools_by_officer(filters=None):
 		staff = key_to_staff.get(key) or {}
 		school_rows = []
 		for school_key, school in schools.items():
-			norm = "" if school_key == "__blank__" else school_key
+			norm = school_key.split("::", 1)[1]
+			norm = "" if norm == "__blank__" else norm
 			school_rows.append(
 				{
 					"school": school["school"] or _("No school name"),
+					"kind": school["kind"],
+					"blank": 0 if norm else 1,
 					"province": school["province"],
 					"area": school["area"],
 					"visit_count": len(school["visits"]),
@@ -1170,7 +1183,9 @@ def get_followup_schools_by_officer(filters=None):
 				"employee_name": name,
 				"employment_type": (staff.get("employment_type") or "").strip(),
 				"label": _sme_display_label(staff),
-				"school_count": len(school_rows),
+				"marketing_schools": sum(1 for s in school_rows if s["kind"] == "marketing" and not s["blank"]),
+				"me_schools": sum(1 for s in school_rows if s["kind"] == "me" and not s["blank"]),
+				"school_count": sum(1 for s in school_rows if not s["blank"]),
 				"visit_count": sum(s["visit_count"] for s in school_rows),
 				"schools": school_rows,
 			}
@@ -1181,6 +1196,9 @@ def get_followup_schools_by_officer(filters=None):
 		"to_date": str(to_date),
 		"officers": officers,
 		"visit_count": sum(o["visit_count"] for o in officers),
+		"unique_marketing_schools": len(mk_all),
+		"unique_me_schools": len(me_all),
+		"number_of_school": len(mk_all) + len(me_all),
 	}
 
 
@@ -1503,6 +1521,9 @@ def _load_visit_stats(from_date, to_date, staff_rows, city=None, province=None):
 			fv.marketing_visit_category,
 			fv.me_activity_status,
 			fv.me_mqh_book_status,
+			fv.school_name,
+			fv.pending_school_name,
+			fv.me_school_name,
 			fv.qps_affiliated,
 			fv.tps_affiliated,
 			fv.cee_affiliated,
@@ -1552,6 +1573,8 @@ def _load_visit_stats(from_date, to_date, staff_rows, city=None, province=None):
 			"city": "",
 			"area": "",
 			"_days": set(),
+			"_mk_schools": set(),
+			"_me_schools": set(),
 			"_province_counts": {},
 			"_city_counts": {},
 			"_area_counts": {},
@@ -1602,6 +1625,15 @@ def _load_visit_stats(from_date, to_date, staff_rows, city=None, province=None):
 				bucket["model_b"] += 1
 			else:
 				bucket["model_c"] += 1
+		# Number of School: unique schools in marketing visits (any category) + unique schools in M&E.
+		# School can sit in any of these fields depending on how the visit was filed
+		# (same order as the Number of School drill-down).
+		if vtype in ("Marketing", "Visits", "Registration of New Schools", "M&E"):
+			school_key = _norm_school(
+				row.get("school_name") or row.get("pending_school_name") or row.get("me_school_name")
+			)
+			if school_key:
+				bucket["_me_schools" if vtype == "M&E" else "_mk_schools"].add(school_key)
 		if vtype in ("Training", "Workshop", "Workshop Conducted", "Workshop Arranged", "Teachers Training Meeting"):
 			bucket["schools"] += cint(row.get("schools") or 0)
 			bucket["participants"] += cint(row.get("participants") or 0)
@@ -1638,6 +1670,11 @@ def _load_visit_stats(from_date, to_date, staff_rows, city=None, province=None):
 		bucket["area"] = max(a_counts, key=a_counts.get) if a_counts else ""
 
 	return stats
+
+
+def _norm_school(value) -> str:
+	"""Case / whitespace-insensitive school key for unique counts."""
+	return " ".join(str(value or "").lower().split())
 
 
 def _norm_me_status(value) -> str:
