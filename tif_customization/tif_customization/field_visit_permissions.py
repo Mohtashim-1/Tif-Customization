@@ -5,13 +5,67 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 
 import frappe
 from frappe.utils import cint
 
 
+# ---------------------------------------------------------------------------
+# Optional location scope (Province / City) for report KPI queries.
+# While active, visits outside the province / city get a NULL visit date, so every
+# "visit date BETWEEN from AND to" condition drops them. Off by default.
+# ---------------------------------------------------------------------------
+
+
+def _scope_literal(value) -> str:
+	# Values are inlined (helpers return SQL fragments). Drop % so pyformat queries stay valid.
+	return frappe.db.escape(str(value).replace("%", "").strip())
+
+
+def location_scope_sql(alias: str | None = "fv") -> str:
+	"""Condition for the active location scope, or "" when no scope is set."""
+	scope = getattr(frappe.local, "fv_location_scope", None) or {}
+	p = f"{alias}." if alias else ""
+	parts = []
+	if scope.get("province"):
+		parts.append(
+			f"""COALESCE(NULLIF(TRIM({p}province), ''), NULLIF(TRIM({p}me_province), ''),
+			NULLIF(TRIM({p}training_province), '')) = {_scope_literal(scope["province"])}"""
+		)
+	if scope.get("city"):
+		parts.append(
+			f"""COALESCE(NULLIF(TRIM({p}city), ''), NULLIF(TRIM({p}me_city), ''),
+			NULLIF(TRIM({p}training_city), ''), NULLIF(TRIM({p}mt_city), '')) = {_scope_literal(scope["city"])}"""
+		)
+	return " AND ".join(f"({x})" for x in parts)
+
+
+def scope_date_expr(expr: str, alias: str | None = "fv") -> str:
+	"""Wrap a visit-date expression so it is NULL outside the active location scope."""
+	cond = location_scope_sql(alias)
+	return f"(CASE WHEN {cond} THEN {expr} END)" if cond else expr
+
+
+@contextmanager
+def visit_location_scope(province: str | None = None, city: str | None = None):
+	"""Limit visit_day_sql (and helpers using scope_date_expr) to one province / city."""
+	prev = getattr(frappe.local, "fv_location_scope", None)
+	province = (province or "").strip()
+	city = (city or "").strip()
+	frappe.local.fv_location_scope = {"province": province, "city": city} if (province or city) else None
+	try:
+		yield
+	finally:
+		frappe.local.fv_location_scope = prev
+
+
 def visit_day_sql(alias: str = "fv") -> str:
 	"""Effective visit date per activity type. Last fallback is creation date so IDs always match a report row."""
+	return scope_date_expr(_visit_day_case_sql(alias), alias)
+
+
+def _visit_day_case_sql(alias: str = "fv") -> str:
 	a = alias
 	return f"""
 		CASE

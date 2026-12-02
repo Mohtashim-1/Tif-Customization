@@ -360,13 +360,18 @@ def _staff_filter_sql(staff_tokens=None):
 
 
 def _visit_date_expr(type_field):
+	from tif_customization.tif_customization.field_visit_permissions import scope_date_expr
+
 	if type_field == "Marketing":
-		return "COALESCE(visit_date, DATE(timestamp))"
-	if type_field == "M&E":
-		return "COALESCE(me_visit_date, me_starting_date, DATE(me_timestamp))"
-	if type_field == "Training":
-		return "COALESCE(training_date, DATE(training_timestamp), visit_date, DATE(creation))"
-	return "COALESCE(modified, creation)"
+		expr = "COALESCE(visit_date, DATE(timestamp))"
+	elif type_field == "M&E":
+		expr = "COALESCE(me_visit_date, me_starting_date, DATE(me_timestamp))"
+	elif type_field == "Training":
+		expr = "COALESCE(training_date, DATE(training_timestamp), visit_date, DATE(creation))"
+	else:
+		expr = "COALESCE(modified, creation)"
+	# Province / City scope (only active inside report code that opts in).
+	return scope_date_expr(expr, None)
 
 
 def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=False):

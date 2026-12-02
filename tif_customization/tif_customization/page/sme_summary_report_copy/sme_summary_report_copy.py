@@ -400,6 +400,15 @@ def get_report_data(filters=None):
 		frappe.throw(_("You are not permitted to view Field Visit data."))
 
 	filters = _parse_filters(filters)
+	from tif_customization.tif_customization.field_visit_permissions import visit_location_scope
+
+	# Province / City must narrow every card and table column (KPI activities, points,
+	# outcomes, school counts) — not only the SME list. Scope all visit-date queries.
+	with visit_location_scope(filters.get("province"), filters.get("city")):
+		return _get_report_data(filters)
+
+
+def _get_report_data(filters):
 	from_date, to_date = _resolve_dates(filters)
 	working_days = cint(filters.get("working_days") or 0) or _weekday_count(from_date, to_date)
 	region = (filters.get("region") or "karachi").strip().lower()
@@ -465,6 +474,7 @@ def get_report_data(filters=None):
 
 	province = (filters.get("province") or "").strip()
 	city = (filters.get("city") or "").strip()
+	_location_filtered = bool(province or city) and not supervisor and not employee_filter
 	visit_stats = _load_visit_stats(
 		from_date, to_date, staff_rows, city=city, province=province
 	)
@@ -488,6 +498,16 @@ def get_report_data(filters=None):
 			)
 		}
 		staff_rows = [s for s in staff_rows if s.get("key") in active_keys]
+	if _location_filtered:
+		emp_in_view = {(s.get("employee") or "").strip() for s in staff_rows if s.get("employee")}
+		matched_sv = [
+			sv
+			for sv in supervisors
+			if _supervisor_subordinate_ids(sv.get("value") or sv.get("user_id") or sv.get("name") or "")
+			& emp_in_view
+		]
+		supervisors = matched_sv
+		supervisor_stats = {**_supervisor_stats(matched_sv), "total": len(matched_sv), "filtered": True}
 	expenses = _load_expenses(from_date, to_date, staff_rows)
 	present_days_map = _present_days_by_employee(
 		from_date, to_date, [s.get("employee") for s in staff_rows]
@@ -791,10 +811,11 @@ def get_report_data(filters=None):
 			get_schools_monthly_breakup,
 		)
 
+		# Month cards follow the selected Visit From → Visit To range (not the fiscal year).
 		schools_monthly = get_schools_monthly_breakup(
 			{
-				"from_date": str(outcome_fy_from),
-				"to_date": str(outcome_fy_to),
+				"from_date": str(from_date),
+				"to_date": str(to_date),
 				"staff": staff_scope,
 				"supervisor": "" if staff_scope else (supervisor or ""),
 				"province": filter_province or "",

@@ -335,6 +335,9 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			fieldtype: "Autocomplete",
 			fieldname: "supervisor",
 			options: [],
+			// Keep the value shown in the box even if the dropdown list was refreshed
+			// (Autocomplete otherwise silently clears it and the report loads org-wide).
+			ignore_validation: 1,
 			description: __("Filter by Field Supervisor on SME (line manager, not HR Reports To)"),
 			change: () => {
 				this.employee.set_value("");
@@ -1657,8 +1660,8 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			return;
 		}
 		const f = this.get_filters();
-		const from_date = data.outcome_fy_from || f.from_date;
-		const to_date = data.outcome_fy_to || f.to_date;
+		const from_date = f.from_date;
+		const to_date = f.to_date;
 		if (!from_date || !to_date) {
 			frappe.msgprint(__("Please select Visit From Date and Visit To Date."));
 			return;
