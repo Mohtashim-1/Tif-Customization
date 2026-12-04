@@ -4,7 +4,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, escape_html, formatdate, getdate, now_datetime, today
+from frappe.utils import cint, cstr, escape_html, getdate, now_datetime, today
 
 from tif_customization.tif_customization.api.school_dataset import fetch_schools
 
@@ -89,8 +89,8 @@ def _signature_uri():
 	return _data_uri("images/director_signature.png", "image/png")
 
 
-def _font_uri():
-	return _data_uri("fonts/belgiano_serif.woff", "font/woff")
+def _font_uri(weight):
+	return _data_uri(f"fonts/Poppins-{weight}.ttf", "font/ttf")
 
 
 def _issued_numbers(schools):
@@ -139,19 +139,20 @@ def _assign_numbers(rows, cert_date):
 def _name_font_size(name):
 	n = len(name)
 	if n > 60:
-		return 22
+		return 19
 	if n > 45:
-		return 27
+		return 23
 	if n > 32:
-		return 33
-	return 40
+		return 28
+	return 34
 
 
 def _certificate_html(certs, cert_date):
 	img = _certificate_image_uri()
 	sig = _signature_uri()
-	font = _font_uri()
-	date_label = formatdate(cert_date, "dd-MM-yyyy")
+	font_regular = _font_uri("Regular")
+	font_medium = _font_uri("Medium")
+	font_semibold = _font_uri("SemiBold")
 	pages = []
 	for i, (name, number) in enumerate(certs):
 		last = i == len(certs) - 1
@@ -162,26 +163,25 @@ def _certificate_html(certs, cert_date):
 	<div class="cert-no"><span>Certificate No.</span>{escape_html(number)}</div>
 	<div class="name-wrap"><div class="name" style="font-size:{_name_font_size(name)}pt">{escape_html(name)}</div></div>
 	<img class="sig" src="{sig}" alt="">
-	<div class="date">{date_label}</div>
 </div>"""
 		)
 	return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
-	@font-face {{ font-family: "Belgiano Serif"; src: url("{font}") format("woff"); font-weight: normal; font-style: normal; }}
+	@font-face {{ font-family: "Poppins"; src: url("{font_regular}") format("truetype"); font-weight: 400; font-style: normal; }}
+	@font-face {{ font-family: "Poppins"; src: url("{font_medium}") format("truetype"); font-weight: 500; font-style: normal; }}
+	@font-face {{ font-family: "Poppins"; src: url("{font_semibold}") format("truetype"); font-weight: 600; font-style: normal; }}
 	@page {{ size: 297mm 229.4mm; margin: 0; }}
 	html, body {{ margin: 0; padding: 0; }}
 	.cert {{ position: relative; width: 297mm; height: 229.4mm; overflow: hidden; }}
 	.bg {{ position: absolute; left: 0; top: 0; width: 297mm; height: 229.4mm; }}
 	.name-wrap {{ position: absolute; left: 22mm; width: 253mm; top: 122mm; height: 32mm; display: table; }}
 	.name {{ display: table-cell; vertical-align: middle; text-align: center;
-		font-family: "Belgiano Serif", Georgia, serif; color: #263b5e; font-weight: normal; line-height: 1.15; }}
+		font-family: "Poppins", sans-serif; color: #263b5e; font-weight: 600; line-height: 1.2; }}
 	.sig {{ position: absolute; left: 126mm; top: 171mm; width: 45mm; height: auto; }}
-	.date {{ position: absolute; left: 160mm; width: 31mm; top: 208.2mm; text-align: center;
-		font-family: "Belgiano Serif", Georgia, serif; font-size: 11pt; color: #263b5e; }}
 	.cert-no {{ position: absolute; right: 14mm; top: 15mm; text-align: right; color: #ffffff;
-		font-family: "Belgiano Serif", Georgia, serif; font-size: 13pt; letter-spacing: .04em; line-height: 1.25; }}
-	.cert-no span {{ display: block; font-size: 7.5pt; letter-spacing: .18em; text-transform: uppercase; opacity: .8; }}
+		font-family: "Poppins", sans-serif; font-weight: 500; font-size: 12pt; letter-spacing: .04em; line-height: 1.35; }}
+	.cert-no span {{ display: block; font-weight: 400; font-size: 7pt; letter-spacing: .18em; text-transform: uppercase; opacity: .8; }}
 </style></head><body>{"".join(pages)}</body></html>"""
 
 
