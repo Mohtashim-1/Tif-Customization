@@ -357,7 +357,7 @@ def _metric_condition(metric: str, alias: str = "fv") -> str:
 	if m == "teachers_training_meeting":
 		return f"""(
 			{a}.type = 'Teachers Training Meeting'
-			OR ({a}.type = 'M&E' AND IFNULL({a}.me_teachers_training_session, 0) = 1)
+			OR ({a}.type = 'M&E' AND {_yes_field_sql("me_teachers_training_session", a)})
 		)"""
 	if m == "headoffice_visit":
 		return f"""(

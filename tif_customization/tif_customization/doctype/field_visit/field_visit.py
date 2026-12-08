@@ -20,6 +20,26 @@ from tif_customization.tif_customization.field_visit_supervisor_only import (
 from tif_customization.tif_customization.field_visit_travel_cost import sync_travel_cost
 
 STANDARD_VISIT_NAME = re.compile(r"^FV-\d{2}-\d{2}-\d+$")
+LEGACY_ME_YES_NO_FIELDS = (
+	"me_teachers_training_session",
+	"me_used_teachers_guide",
+	"me_took_assessment",
+)
+LEGACY_ME_COUNT_FIELDS = ("me_number_of_teachers_mqh", "me_classes_per_week")
+
+
+def get_legacy_me_answer_updates(visit):
+	updates = {}
+	for fieldname in LEGACY_ME_YES_NO_FIELDS:
+		value = str(visit.get(fieldname)).strip()
+		if value == "1":
+			updates[fieldname] = "Yes"
+		elif value == "0":
+			updates[fieldname] = "No" if visit.get("type") == "M&E" else ""
+	for fieldname in LEGACY_ME_COUNT_FIELDS:
+		if str(visit.get(fieldname)).strip() == "0":
+			updates[fieldname] = ""
+	return updates
 
 
 class FieldVisit(Document):
@@ -80,9 +100,33 @@ class FieldVisit(Document):
 		)
 
 	def before_validate(self):
+		self.update(get_legacy_me_answer_updates(self))
 		# Mobile / older clients may send lowercase "participants"
 		if (self.type or "").strip() == "Enrolment of participants":
 			self.type = "Enrolment of Participants"
+
+	def before_update_after_submit(self):
+		self.update(get_legacy_me_answer_updates(self))
+
+	def _validate_selects(self):
+		previous = self.get_doc_before_save()
+		if not previous:
+			return super()._validate_selects()
+
+		# Existing visits may contain retired options with no unambiguous replacement.
+		# Keep those answers when unchanged and validate all new choices normally.
+		legacy = {}
+		for df in self.meta.get_select_fields():
+			value = self.get(df.fieldname)
+			if not value or not df.options or value != previous.get(df.fieldname):
+				continue
+			if str(value).strip() not in df.options.split("\n"):
+				legacy[df.fieldname] = value
+				self.set(df.fieldname, None)
+		try:
+			super()._validate_selects()
+		finally:
+			self.update(legacy)
 
 	def validate(self):
 		self._block_field_officer_edit_on_submit()

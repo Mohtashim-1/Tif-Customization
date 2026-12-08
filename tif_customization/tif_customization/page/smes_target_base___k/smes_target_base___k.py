@@ -4,7 +4,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 
-from tif_customization.tif_customization.api.field_visit_drilldown import get_visit_type_breakdown
+from tif_customization.tif_customization.api.field_visit_drilldown import (
+	_yes_field_sql,
+	get_visit_type_breakdown,
+)
 from tif_customization.tif_customization.field_visit_permissions import staff_match_sql, visit_day_sql
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
 	FISCAL_MONTHS,
@@ -453,7 +456,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		AND {visit_day} BETWEEN %(from_date)s AND %(to_date)s
 		AND (
 			fv.type = 'Teachers Training Meeting'
-			OR (fv.type = 'M&E' AND COALESCE(fv.me_teachers_training_session, 0) = 1)
+			OR (fv.type = 'M&E' AND {_yes_field_sql("me_teachers_training_session")})
 		)
 		{"AND " + staff_match if staff else ""}
 		""",
