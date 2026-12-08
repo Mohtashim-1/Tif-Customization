@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import frappe
 from frappe import _
@@ -787,9 +788,19 @@ def _fy_bounds(fy):
 
 
 @frappe.whitelist()
-def get_overview(fy=None, department=None):
+def get_overview(fy=None, department=None, from_date=None, to_date=None):
 	_check()
-	fy, from_date, to_date = _fy_bounds(fy)
+	fy, fy_start, fy_end = _fy_bounds(fy)
+	if from_date or to_date:
+		try:
+			from_date = date.fromisoformat(from_date)
+			to_date = date.fromisoformat(to_date)
+		except (TypeError, ValueError):
+			frappe.throw(_("Select a valid From Date and To Date."))
+		if from_date > to_date:
+			frappe.throw(_("From Date must be on or before To Date."))
+	else:
+		from_date, to_date = fy_start, fy_end
 	department = (department or DEPT_DEFAULT).strip()
 	conds = ["IFNULL(docstatus, 0) < 2", "training_date BETWEEN %(from_date)s AND %(to_date)s"]
 	params = {"from_date": from_date, "to_date": to_date}

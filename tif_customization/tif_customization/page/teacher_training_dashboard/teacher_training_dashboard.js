@@ -15,6 +15,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		this.data = null;
 		this.view = "overview";
 		this.period = "FY";
+		this.date_range = null;
 		this.fy = this.current_fy();
 		this.department = "__all__";
 		this.program = null;
@@ -61,7 +62,9 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-head{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
 .tt-head h1{font-size:24px;font-weight:800;margin:0;letter-spacing:-.01em;color:var(--ink)}
 .tt-head p{margin:4px 0 0;color:var(--mute);font-size:13px}
-.tt-ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tt-ctrl{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.tt-dates{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0}
+.tt-dates label{display:grid;gap:3px;margin:0;font-size:11px;font-weight:700;color:var(--mute)}
 .tt-seg{display:flex;background:#fff;border:1px solid var(--line);border-radius:9px;padding:3px}
 .tt-seg button{border:0;background:transparent;padding:5px 11px;border-radius:6px;font-size:12px;font-weight:700;color:var(--mute);cursor:pointer}
 .tt-seg button.on{background:#0F2A4A;color:#fff}
@@ -96,6 +99,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-legend{display:flex;gap:12px;font-size:11px;color:var(--mute)}
 .tt-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 .tt-bars{display:flex;align-items:flex-end;gap:8px;height:190px;padding-top:14px}
+.tt-bars.tt-bars-wide{overflow-x:auto}
+.tt-bars.tt-bars-wide .tt-bar{min-width:46px}
 .tt-bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end;min-width:0}
 .tt-bar .stk{width:100%;max-width:38px;display:flex;flex-direction:column-reverse;border-radius:5px 5px 2px 2px;overflow:hidden;cursor:default}
 .tt-bar .c{background:#1E40AF}.tt-bar .u{background:#93C5FD}
@@ -160,11 +165,28 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		});
 		this.$app.on("click", "[data-period]", function () {
 			me.period = $(this).data("period");
+			if (me.date_range) {
+				me.date_range = null;
+				me.load();
+				return;
+			}
 			me.render();
 		});
 		this.$app.on("change", ".tt-fy", function () {
 			me.fy = cint($(this).val());
 			me.period = "FY";
+			me.date_range = null;
+			me.load();
+		});
+		this.$app.on("submit", ".tt-dates", function (e) {
+			e.preventDefault();
+			const from_date = this.elements.from_date.value;
+			const to_date = this.elements.to_date.value;
+			if (!from_date || !to_date || from_date > to_date) {
+				frappe.msgprint(__("Select both dates. From Date must be on or before To Date."));
+				return;
+			}
+			me.date_range = { from_date, to_date };
 			me.load();
 		});
 		this.$app.on("change", ".tt-dept", function () {
@@ -207,7 +229,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		this.$main.html(`<div class="tt-empty">${__("Loading training data…")}</div>`);
 		frappe.call({
 			method: "tif_customization.tif_customization.page.teacher_training_dashboard.teacher_training_dashboard.get_overview",
-			args: { fy: this.fy, department: this.department },
+			args: { fy: this.fy, department: this.department, ...this.date_range },
 			callback: (r) => {
 				this.data = r.message || null;
 				this.render();
@@ -239,11 +261,13 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		return (name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 	}
 	period_range() {
+		if (this.date_range) return [this.data.from_date, this.data.to_date];
 		const fy = this.data.fy;
 		const q = { Q1: [`${fy}-07-01`, `${fy}-09-30`], Q2: [`${fy}-10-01`, `${fy}-12-31`], Q3: [`${fy + 1}-01-01`, `${fy + 1}-03-31`], Q4: [`${fy + 1}-04-01`, `${fy + 1}-06-30`] };
 		return q[this.period] || [this.data.from_date, this.data.to_date];
 	}
 	period_label() {
+		if (this.date_range) return `${this.data.from_date} – ${this.data.to_date}`;
 		const fy = this.data.fy;
 		const base = `FY ${fy}-${String(fy + 1).slice(2)}`;
 		return this.period === "FY" ? base : `${this.period} · ${base}`;
@@ -391,7 +415,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			.map(([v, l]) => `<option value="${v}" ${v === this.department ? "selected" : ""}>${l}</option>`)
 			.join("");
 		const seg = ["FY", "Q1", "Q2", "Q3", "Q4"]
-			.map((p) => `<button data-period="${p}" class="${this.period === p ? "on" : ""}">${p === "FY" ? this.data.fy : p}</button>`)
+			.map((p) => `<button data-period="${p}" class="${!this.date_range && this.period === p ? "on" : ""}">${p === "FY" ? this.data.fy : p}</button>`)
 			.join("");
 		return `
 			<div class="tt-head">
@@ -405,6 +429,15 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 					<select class="tt-sel tt-dept">${depts}</select>
 					<select class="tt-sel tt-fy">${fys}</select>
 					<div class="tt-seg">${seg}</div>
+					<form class="tt-dates">
+						<label>${__("From Date")}
+							<input class="tt-sel" type="date" name="from_date" value="${this.esc(this.date_range?.from_date)}" required>
+						</label>
+						<label>${__("To Date")}
+							<input class="tt-sel" type="date" name="to_date" value="${this.esc(this.date_range?.to_date)}" required>
+						</label>
+						<button class="tt-btn ghost" type="submit">${__("Apply dates")}</button>
+					</form>
 					<button class="tt-btn ghost tt-refresh" title="${__("Refresh")}">↻</button>
 					<button class="tt-btn tt-export">${__("Export report")}</button>
 				</div>
@@ -481,16 +514,18 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			if (m) s.status === "completed" ? (m.c += 1) : (m.u += 1);
 		});
 		const max = Math.max(1, ...months.map((m) => m.c + m.u));
-		return `<div class="tt-bars">${months
+		const wide = months.length > 12;
+		return `<div class="tt-bars${wide ? " tt-bars-wide" : ""}">${months
 			.map((m) => {
 				const tot = m.c + m.u;
 				const h = (tot / max) * 150;
-				return `<div class="tt-bar" title="${m.label}: ${m.c} ${__("conducted")}, ${m.u} ${__("scheduled")}">
+				const label = wide ? `${m.label} ${m.key.slice(2, 4)}` : m.label;
+				return `<div class="tt-bar" title="${label}: ${m.c} ${__("conducted")}, ${m.u} ${__("scheduled")}">
 					<span class="n">${tot || ""}</span>
 					<div class="stk" style="height:${Math.max(h, tot ? 4 : 0)}px">
 						<div class="c" style="flex:${m.c}"></div><div class="u" style="flex:${m.u}"></div>
 					</div>
-					<span class="m">${m.label}</span></div>`;
+					<span class="m">${label}</span></div>`;
 			})
 			.join("")}</div>`;
 	}
