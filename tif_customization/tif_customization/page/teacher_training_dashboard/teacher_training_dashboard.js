@@ -162,7 +162,22 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-xl tr.tot td{background:#F1F5F9;font-weight:800}
 .tt-xl tbody tr:hover td{background:#F8FAFC}
 .tt-xl-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media print{.tt-head .tt-ctrl,.tt-tabs,.tt-sum-ctrl{display:none!important}.tt-rep{break-inside:avoid;border:0}}
+@media print{
+	@page{size:A4 landscape;margin:10mm}
+	.navbar,.page-head,.tt-head,.tt-tabs,.tt-sum-ctrl,.tt-rep .tt-note,.tt-card-h small{display:none!important}
+	.container,.page-container,.layout-main,.layout-main-section,.page-body,.page-wrapper{width:100%!important;max-width:none!important;padding:0!important;margin:0!important}
+	.tt-app{background:#fff!important;min-height:0;margin:0;border-radius:0;font-family:"Times New Roman",Times,serif}
+	.tt-main{padding:0!important}
+	.tt-rep{border:0!important;padding:0!important;margin:0 0 14px!important;break-inside:auto!important;box-shadow:none}
+	.tt-scroll{overflow:visible!important}
+	.tt-xl{min-width:0!important;width:100%!important}
+	.tt-xl th,.tt-xl td{border-color:#000!important;font-size:10pt;padding:4px 5px}
+	.tt-xl th{background:#D9D9D9!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+	.tt-xl tr{break-inside:avoid}
+	.tt-xl thead{display:table-header-group}
+	.tt-xl-grid{display:block!important}
+	.tt-xl-grid .tt-xl{width:65%!important}
+}
 @media (max-width:1100px){.tt-xl-grid{grid-template-columns:1fr}}
 @media (max-width:1100px){.tt-kpis{grid-template-columns:repeat(3,1fr)}.tt-grid2{grid-template-columns:1fr}}
 @media (max-width:760px){.tt-tab-links{display:none}.tt-kpis{grid-template-columns:repeat(2,1fr)}.tt-main{padding:16px}}
@@ -213,6 +228,15 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			me.render();
 		});
 		this.$app.on("click", ".tt-sum-print", () => this.print_summary());
+		// Ctrl/Cmd+P on the Summary tab prints the clean report instead of the screen
+		$(document)
+			.off("keydown.ttprint")
+			.on("keydown.ttprint", (e) => {
+				if ((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "p" && this.view === "summary" && this.$app.is(":visible")) {
+					e.preventDefault();
+					this.print_summary();
+				}
+			});
 		this.$app.on("click", ".tt-refresh", () => this.load());
 		this.$app.on("click", "[data-program]", function () {
 			me.program = $(this).attr("data-program");
@@ -946,8 +970,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			table{width:100%;border-collapse:collapse;margin-top:10px;page-break-inside:auto}
 			tr{page-break-inside:avoid}
 			thead{display:table-header-group}
-			th{background:#D9D9D9;border:1px solid #000;padding:6px 5px;font-size:11pt;text-align:center;vertical-align:middle}
-			td{border:1px solid #000;padding:5px 6px;font-size:11pt;vertical-align:middle}
+			th{background:#D9D9D9;border:1px solid #000;padding:5px 4px;font-size:10.5pt;text-align:center;vertical-align:middle}
+			td{border:1px solid #000;padding:4px 5px;font-size:10.5pt;vertical-align:middle}
 			td.c{text-align:center}.nw{white-space:nowrap}
 			tr.tot td{font-weight:bold;background:#F2F2F2}
 			table.sm{width:65%}
