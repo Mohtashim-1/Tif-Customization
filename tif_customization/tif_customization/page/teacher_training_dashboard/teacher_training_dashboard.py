@@ -812,7 +812,7 @@ def get_overview(fy=None, department=None, from_date=None, to_date=None):
 		f"""
 		SELECT name, type, training_date, training_time, training_end_time, schedule_status,
 			training_type, workshop_topic, mode_of_training, school_name, tag_school, city,
-			trainer_name, program, attendance_count
+			area, department_training, trainer_name, program, attendance_count
 		FROM `tab{DOCTYPE}`
 		WHERE {" AND ".join(conds)}
 		ORDER BY training_date, training_time
@@ -826,19 +826,25 @@ def get_overview(fy=None, department=None, from_date=None, to_date=None):
 
 	sessions = []
 	for r in rows:
+		status = _status(r, today_d)
+		if status == "cancelled":
+			# Cancelled sessions are not counted anywhere on the dashboard
+			continue
 		stats = marks.get(r.name)
 		present = cint(stats.present) if stats else cint(r.attendance_count)
 		sessions.append(
 			{
 				"name": r.name,
 				"date": str(r.training_date),
-				"status": _status(r, today_d),
+				"status": status,
 				"program": _program_group(r),
 				"kind": _session_kind(r),
 				"module": " ".join(((r.training_type if r.program else r.workshop_topic) or r.training_type or _title(r) or "").split()),
 				"trainer": " ".join((r.trainer_name or "").split()),
 				"mode": (r.mode_of_training or "").strip(),
 				"city": (r.city or "").strip(),
+				"area": (r.area or "").strip(),
+				"department": (r.department_training or "").strip(),
 				"school": _school_label(r, titles),
 				"minutes": _minutes(r.training_time, r.training_end_time),
 				"present": present,

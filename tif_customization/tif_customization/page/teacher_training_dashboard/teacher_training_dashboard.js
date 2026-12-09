@@ -23,6 +23,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		this.instructor_kind = "";
 		this.program_trainer = "";
 		this.inst_sort = { key: "sessions", dir: -1 };
+		this.summary_month = "";
 		this.make();
 	}
 
@@ -150,6 +151,19 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-src .tr{height:8px;background:#EEEDE6;border-radius:6px;overflow:hidden}.tt-src .tr b{display:block;height:100%;border-radius:6px}
 .tt-empty{padding:30px;text-align:center;color:var(--mute);font-size:13px}
 .tt-note{font-size:11px;color:var(--mute);margin-top:10px;line-height:1.5}
+.tt-rep{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:14px}
+.tt-rep-h{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.tt-rep-h h2{font-size:20px;font-weight:800;margin:0;letter-spacing:.02em}
+.tt-rep-h .sub{font-size:13px;font-style:italic;font-weight:700;color:#334155;margin-top:2px}
+.tt-xl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tt-xl th{background:#E2E8F0;color:var(--ink);font-weight:800;font-size:12px;text-align:center;padding:8px 6px;border:1px solid #CBD5E1}
+.tt-xl td{border:1px solid #CBD5E1;padding:6px 8px;vertical-align:middle}
+.tt-xl td.c{text-align:center}.tt-xl td.r{text-align:right;font-variant-numeric:tabular-nums}
+.tt-xl tr.tot td{background:#F1F5F9;font-weight:800}
+.tt-xl tbody tr:hover td{background:#F8FAFC}
+.tt-xl-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media print{.tt-head .tt-ctrl,.tt-tabs,.tt-sum-ctrl{display:none!important}.tt-rep{break-inside:avoid;border:0}}
+@media (max-width:1100px){.tt-xl-grid{grid-template-columns:1fr}}
 @media (max-width:1100px){.tt-kpis{grid-template-columns:repeat(3,1fr)}.tt-grid2{grid-template-columns:1fr}}
 @media (max-width:760px){.tt-tab-links{display:none}.tt-kpis{grid-template-columns:repeat(2,1fr)}.tt-main{padding:16px}}
 </style>`;
@@ -194,6 +208,11 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			me.load();
 		});
 		this.$app.on("click", ".tt-export", () => this.export_csv());
+		this.$app.on("change", ".tt-sum-month", function () {
+			me.summary_month = $(this).val();
+			me.render();
+		});
+		this.$app.on("click", ".tt-sum-print", () => this.print_summary());
 		this.$app.on("click", ".tt-refresh", () => this.load());
 		this.$app.on("click", "[data-program]", function () {
 			me.program = $(this).attr("data-program");
@@ -274,7 +293,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 	}
 	sessions() {
 		const [a, b] = this.period_range();
-		return (this.data.sessions || []).filter((s) => s.date >= a && s.date <= b);
+		// Cancelled sessions never count — not as conducted, scheduled, or in any summary
+		return (this.data.sessions || []).filter((s) => s.status !== "cancelled" && s.date >= a && s.date <= b);
 	}
 	unmatched_fv() {
 		const [a, b] = this.period_range();
@@ -372,7 +392,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			this.$main.html(`<div class="tt-empty">${__("Could not load training data.")}</div>`);
 			return;
 		}
-		const body = { overview: () => this.view_overview(), programs: () => this.view_list("Training"), workshops: () => this.view_list("Workshop"), instructors: () => this.view_instructors(), program: () => this.view_program(), instructor: () => this.view_instructor() }[this.view]();
+		const body = { overview: () => this.view_overview(), programs: () => this.view_list("Training"), workshops: () => this.view_list("Workshop"), instructors: () => this.view_instructors(), program: () => this.view_program(), instructor: () => this.view_instructor(), summary: () => this.view_summary() }[this.view]();
 		this.$main.html(this.header() + this.tabs() + body);
 	}
 
@@ -390,6 +410,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			${tab("programs", __("Programs"), nprog)}
 			${tab("workshops", __("Workshops"), nwork)}
 			${tab("instructors", __("Instructors"), ninst)}
+			${tab("summary", __("Summary"))}
 			<div class="tt-tab-links">
 				<span style="color:var(--mute)">${__("Data as of")} ${frappe.datetime.str_to_user(this.data.today)}</span>
 				<a href="${this.data.links.schedule}" target="_blank">${__("Training Schedule")} ↗</a>
@@ -406,6 +427,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			instructors: [__("Instructors"), __("Delivery load and reach per instructor.")],
 			program: [this.program || "", this.list_view_of(this.program) === "workshops" ? __("Workshop") : __("Program")],
 			instructor: [this.instructor || "", __("Instructor detail")],
+			summary: [__("Summary"), __("Monthly-report style summary of conducted sessions.")],
 		}[this.view];
 		const fy0 = this.current_fy();
 		const fys = [fy0 + 1, fy0, fy0 - 1, fy0 - 2]
@@ -790,7 +812,190 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			</div>`;
 	}
 
+	// ---------- summary (Excel-style monthly report) ----------
+	summary_months() {
+		const [a, b] = this.period_range();
+		const out = [];
+		const d = frappe.datetime.str_to_obj(a);
+		const end = frappe.datetime.str_to_obj(b);
+		d.setDate(1);
+		while (d <= end) {
+			out.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: d.toLocaleString("en", { month: "long", year: "numeric" }) });
+			d.setMonth(d.getMonth() + 1);
+		}
+		return out;
+	}
+	summary_data() {
+		const months = this.summary_months();
+		if (this.summary_month && !months.some((m) => m.key === this.summary_month)) this.summary_month = "";
+		const month = this.summary_month;
+		const scoped = this.sessions().filter((s) => !month || s.date.slice(0, 7) === month);
+		const rows = scoped.filter((s) => s.status === "completed").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+		const dept_short = (d) => (/^t\.?\s*training$/i.test(d || "") ? "T.T" : d || "");
+		const mode_of = (s) => (/online/i.test(s.mode || "") ? "Online" : s.mode ? "Onsite" : "");
+		const topic_of = (s) => s.module || s.program || "—";
+		const add = (map, key, s) => {
+			const g = (map[key] = map[key] || { label: key, sessions: 0, people: 0 });
+			g.sessions += 1;
+			g.people += this.people(s);
+		};
+		const by_desc = {};
+		const by_trainer = {};
+		rows.forEach((s) => {
+			const tags = [dept_short(s.department), mode_of(s)].filter(Boolean).join(", ");
+			add(by_desc, `${s.program || topic_of(s)}${tags ? ` (${tags})` : ""}`, s);
+			add(by_trainer, s.trainer || __("(No trainer)"), s);
+		});
+		const sort = (m) => Object.values(m).sort((a, b) => b.sessions - a.sessions || b.people - a.people || a.label.localeCompare(b.label));
+		const label = month ? months.find((m) => m.key === month).label : this.period_label();
+		return {
+			months,
+			label,
+			rows,
+			topic_of,
+			mode_of,
+			pending: scoped.length - rows.length,
+			total: rows.reduce((t, s) => t + this.people(s), 0),
+			summary: sort(by_desc),
+			trainers: sort(by_trainer),
+		};
+	}
+	view_summary() {
+		const d = this.summary_data();
+		const n = (v) => (v ? this.fmt(v) : "-");
+		const opts = [`<option value="">${__("Whole period")} (${this.esc(this.period_label())})</option>`]
+			.concat(d.months.map((m) => `<option value="${m.key}" ${m.key === this.summary_month ? "selected" : ""}>${this.esc(m.label)}</option>`))
+			.join("");
+		const ctrl = `<div class="tt-sum-ctrl tt-ctrl">
+			<select class="tt-sel tt-sum-month">${opts}</select>
+			<button class="tt-btn ghost tt-sum-print">${__("Print")}</button>
+		</div>`;
+		const head = `<div class="tt-rep-h"><div>
+			<h2>${__("THE ILM FOUNDATION")}</h2>
+			<div class="sub">${__("Monthly Report")} (${this.esc(d.label)})</div>
+			<div class="sub">${__("Workshops & Trainings")}</div>
+		</div>${ctrl}</div>`;
+		if (!d.rows.length)
+			return `<div class="tt-rep">${head}<div class="tt-empty">${__("No conducted sessions in this period.")}${d.pending ? " " + __("{0} scheduled session(s) not yet conducted.", [d.pending]) : ""}</div></div>`;
+
+		const detail = `<div class="tt-scroll"><table class="tt-xl" style="min-width:900px"><thead><tr>
+			<th style="width:44px">${__("S. No.")}</th><th style="width:110px">${__("Date")}</th><th>${__("Topic")}</th>
+			<th style="width:90px">${__("Mode of Training")}</th><th>${__("Trainer")}</th><th>${__("School")}</th>
+			<th>${__("Location")}</th><th style="width:90px">${__("Actual Participants")}</th></tr></thead><tbody>
+			${d.rows
+				.map((s, i) => {
+					const loc = [s.area, s.city].filter(Boolean).join(", ") || (/online/i.test(s.mode || "") ? "Online" : "");
+					return `<tr>
+					<td class="c">${i + 1}</td>
+					<td style="white-space:nowrap">${frappe.datetime.str_to_user(s.date)}</td>
+					<td>${this.esc(d.topic_of(s))}</td>
+					<td class="c">${this.esc(d.mode_of(s) || "—")}</td>
+					<td>${this.esc(s.trainer || "—")}</td>
+					<td>${this.esc(s.school || (/online/i.test(s.mode || "") ? "Online" : "—"))}</td>
+					<td>${this.esc(loc || "—")}</td>
+					<td class="r">${n(this.people(s))}</td></tr>`;
+				})
+				.join("")}
+			<tr class="tot"><td colspan="7" class="r">${__("Total")}</td><td class="r">${this.fmt(d.total)}</td></tr>
+			</tbody></table></div>`;
+
+		const small = (title, label, groups) => `<div class="tt-rep">
+			<div class="tt-card-h"><h3>${title}</h3><small>${groups.length}</small></div>
+			<div class="tt-scroll"><table class="tt-xl" style="min-width:420px"><thead><tr>
+				<th style="width:52px">${__("S. No")}</th><th>${label}</th><th style="width:80px">${__("Sessions")}</th><th style="width:100px">${__("Participants")}</th>
+			</tr></thead><tbody>
+			${groups
+				.map((g, i) => `<tr><td class="c">${i + 1}</td><td>${this.esc(g.label)}</td><td class="c">${g.sessions}</td><td class="c">${n(g.people)}</td></tr>`)
+				.join("")}
+			<tr class="tot"><td></td><td class="c">${__("Total")}</td><td class="c">${d.rows.length}</td><td class="c">${this.fmt(d.total)}</td></tr>
+			</tbody></table></div></div>`;
+
+		return `<div class="tt-rep">${head}${detail}
+				${d.pending ? `<div class="tt-note">${__("{0} scheduled session(s) in this period are not yet conducted and are not included.", [d.pending])}</div>` : ""}
+			</div>
+			<div class="tt-xl-grid">
+				${small(__("Summary"), __("Description"), d.summary)}
+				${small(__("Trainers Wise Summary"), __("Description"), d.trainers)}
+			</div>`;
+	}
+
+	print_summary() {
+		const d = this.summary_data();
+		const e = (v) => this.esc(v);
+		const n = (v) => (v ? this.fmt(v) : "-");
+		const online = (s) => /online/i.test(s.mode || "");
+		const detail = d.rows
+			.map((s, i) => {
+				const loc = [s.area, s.city].filter(Boolean).join(", ") || (online(s) ? "Online" : "");
+				return `<tr><td class="c">${i + 1}</td><td class="c nw">${e(frappe.datetime.str_to_user(s.date))}</td><td>${e(d.topic_of(s))}</td>
+					<td class="c">${e(d.mode_of(s) || "-")}</td><td>${e(s.trainer || "-")}</td><td>${e(s.school || (online(s) ? "Online" : "-"))}</td>
+					<td>${e(loc || "-")}</td><td class="c">${n(this.people(s))}</td></tr>`;
+			})
+			.join("");
+		const small = (title, groups) => `<h3>${e(title)}</h3>
+			<table class="sm"><thead><tr><th style="width:12%">S. No</th><th>Description</th><th style="width:16%">Sessions</th><th style="width:18%">Participants</th></tr></thead><tbody>
+			${groups.map((g, i) => `<tr><td class="c">${i + 1}</td><td>${e(g.label)}</td><td class="c">${g.sessions}</td><td class="c">${n(g.people)}</td></tr>`).join("")}
+			<tr class="tot"><td></td><td class="c">Total</td><td class="c">${d.rows.length}</td><td class="c">${this.fmt(d.total)}</td></tr></tbody></table>`;
+		const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Monthly Report (${e(d.label)})</title><style>
+			@page{size:A4 landscape;margin:12mm 10mm}
+			*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+			body{font-family:"Times New Roman",Times,serif;color:#000;margin:0;font-size:12pt}
+			h1{font-size:20pt;margin:0;letter-spacing:.5px}
+			.sub{font-style:italic;font-weight:bold;font-size:12pt;margin-top:2px}
+			h3{font-size:12.5pt;margin:18px 0 6px}
+			table{width:100%;border-collapse:collapse;margin-top:10px;page-break-inside:auto}
+			tr{page-break-inside:avoid}
+			thead{display:table-header-group}
+			th{background:#D9D9D9;border:1px solid #000;padding:6px 5px;font-size:11pt;text-align:center;vertical-align:middle}
+			td{border:1px solid #000;padding:5px 6px;font-size:11pt;vertical-align:middle}
+			td.c{text-align:center}.nw{white-space:nowrap}
+			tr.tot td{font-weight:bold;background:#F2F2F2}
+			table.sm{width:65%}
+			.sec{page-break-inside:avoid}
+			.foot{margin-top:14px;font-size:9pt;color:#444}
+		</style></head><body>
+			<h1>THE ILM FOUNDATION</h1>
+			<div class="sub">Monthly Report (${e(d.label)})</div>
+			<div class="sub">Workshops &amp; Trainings</div>
+			${
+				d.rows.length
+					? `<table><thead><tr><th style="width:5%">S. No.</th><th style="width:10%">Date</th><th style="width:17%">Topic</th><th style="width:8%">Mode of Training</th>
+						<th style="width:15%">Trainer</th><th style="width:18%">School</th><th style="width:17%">Location</th><th style="width:10%">Actual Participants</th></tr></thead>
+						<tbody>${detail}<tr class="tot"><td colspan="7" style="text-align:right">Total</td><td class="c">${this.fmt(d.total)}</td></tr></tbody></table>
+						<div class="sec">${small("Summary", d.summary)}</div>
+						<div class="sec">${small("Trainers Wise Summary", d.trainers)}</div>`
+					: `<p>No conducted sessions in this period.</p>`
+			}
+			<div class="foot">Printed on ${e(frappe.datetime.str_to_user(frappe.datetime.now_datetime()))}</div>
+		</body></html>`;
+
+		$("#tt-print-frame").remove();
+		const frame = $(`<iframe id="tt-print-frame" style="position:fixed;right:0;bottom:0;width:0;height:0;border:0"></iframe>`).appendTo("body")[0];
+		const doc = frame.contentWindow.document;
+		doc.open();
+		doc.write(html);
+		doc.close();
+		setTimeout(() => {
+			frame.contentWindow.focus();
+			frame.contentWindow.print();
+		}, 250);
+	}
+
 	export_csv() {
+		if (this.view === "summary") {
+			const d = this.summary_data();
+			const rows = [["THE ILM FOUNDATION"], [`Monthly Report (${d.label})`], [], ["S. No.", "Date", "Topic", "Mode of Training", "Trainer", "School", "Location", "Actual Participants"]];
+			d.rows.forEach((s, i) =>
+				rows.push([i + 1, s.date, d.topic_of(s), d.mode_of(s), s.trainer, s.school, [s.area, s.city].filter(Boolean).join(", "), this.people(s)])
+			);
+			rows.push(["", "", "", "", "", "", "Total", d.total], [], ["Summary"], ["S. No", "Description", "Sessions", "Participants"]);
+			d.summary.forEach((g, i) => rows.push([i + 1, g.label, g.sessions, g.people]));
+			rows.push(["", "Total", d.rows.length, d.total], [], ["Trainers Wise Summary"], ["S. No", "Description", "Sessions", "Participants"]);
+			d.trainers.forEach((g, i) => rows.push([i + 1, g.label, g.sessions, g.people]));
+			rows.push(["", "Total", d.rows.length, d.total]);
+			frappe.tools.downloadify(rows, null, `Training Summary ${d.label}`);
+			return;
+		}
 		const list = this.view === "program" ? this.sessions().filter((s) => s.program === this.program) : this.sessions();
 		const rows = [["Session", "Date", "Program", "Type", "Module", "Instructor", "Mode", "City", "School", "Hours", "Present", "Field Visit Attendees", "Status"]];
 		list.forEach((s) =>
