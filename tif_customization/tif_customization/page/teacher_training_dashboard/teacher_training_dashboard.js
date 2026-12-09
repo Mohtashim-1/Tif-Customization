@@ -960,6 +960,9 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			<table class="sm"><thead><tr><th style="width:12%">S. No</th><th>Description</th><th style="width:16%">Sessions</th><th style="width:18%">Participants</th></tr></thead><tbody>
 			${groups.map((g, i) => `<tr><td class="c">${i + 1}</td><td>${e(g.label)}</td><td class="c">${g.sessions}</td><td class="c">${n(g.people)}</td></tr>`).join("")}
 			<tr class="tot"><td></td><td class="c">Total</td><td class="c">${d.rows.length}</td><td class="c">${this.fmt(d.total)}</td></tr></tbody></table>`;
+		const logo_path = (frappe.boot && frappe.boot.app_logo_url) || "/files/454985247_461775626827401_330977418181804304_n.jpg";
+		const logo = /^https?:/i.test(logo_path) ? logo_path : window.location.origin + logo_path;
+		const printed = e(frappe.datetime.str_to_user(frappe.datetime.now_datetime()));
 		const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Monthly Report (${e(d.label)})</title><style>
 			@page{size:A4 landscape;margin:12mm 10mm}
 			*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -976,11 +979,28 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			tr.tot td{font-weight:bold;background:#F2F2F2}
 			table.sm{width:65%}
 			.sec{page-break-inside:avoid}
-			.foot{margin-top:14px;font-size:9pt;color:#444}
+			table.layout,table.layout>thead>tr>td,table.layout>tbody>tr>td,table.layout>tfoot>tr>td{border:0!important;padding:0!important;margin:0;background:none!important}
+			table.layout>tfoot{display:table-footer-group}
+			.brand{display:flex;align-items:center;gap:14px;padding-bottom:8px;margin-bottom:6px;border-bottom:2.5px solid #0F2A4A}
+			.brand img{width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none}
+			.brand .txt{flex:1}
+			.brand .meta{text-align:right;font-size:9pt;color:#333;align-self:flex-end}
+			.foot{border-top:1px solid #999;margin-top:8px;padding-top:4px;font-size:8.5pt;color:#444;display:flex;justify-content:space-between}
 		</style></head><body>
-			<h1>THE ILM FOUNDATION</h1>
-			<div class="sub">Monthly Report (${e(d.label)})</div>
-			<div class="sub">Workshops &amp; Trainings</div>
+		<table class="layout">
+			<thead><tr><td>
+				<div class="brand">
+					<img src="${e(logo)}" alt="TIF">
+					<div class="txt">
+						<h1>THE ILM FOUNDATION</h1>
+						<div class="sub">Monthly Report (${e(d.label)})</div>
+						<div class="sub">Workshops &amp; Trainings</div>
+					</div>
+					<div class="meta">Sessions: <b>${d.rows.length}</b> &nbsp;·&nbsp; Participants: <b>${this.fmt(d.total)}</b></div>
+				</div>
+			</td></tr></thead>
+			<tfoot><tr><td><div class="foot"><span>The ILM Foundation · Teacher Training</span><span>Printed on ${printed}</span></div></td></tr></tfoot>
+			<tbody><tr><td>
 			${
 				d.rows.length
 					? `<table><thead><tr><th style="width:5%">S. No.</th><th style="width:10%">Date</th><th style="width:17%">Topic</th><th style="width:8%">Mode of Training</th>
@@ -990,7 +1010,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 						<div class="sec">${small("Trainers Wise Summary", d.trainers)}</div>`
 					: `<p>No conducted sessions in this period.</p>`
 			}
-			<div class="foot">Printed on ${e(frappe.datetime.str_to_user(frappe.datetime.now_datetime()))}</div>
+			</td></tr></tbody>
+		</table>
 		</body></html>`;
 
 		$("#tt-print-frame").remove();
@@ -999,10 +1020,20 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		doc.open();
 		doc.write(html);
 		doc.close();
-		setTimeout(() => {
+		// Wait for the logo to load so it appears on the printout
+		let printed_once = false;
+		const go = () => {
+			if (printed_once) return;
+			printed_once = true;
 			frame.contentWindow.focus();
 			frame.contentWindow.print();
-		}, 250);
+		};
+		const img = doc.querySelector(".brand img");
+		if (!img || img.complete) setTimeout(go, 250);
+		else {
+			img.onload = img.onerror = () => setTimeout(go, 100);
+			setTimeout(go, 3000);
+		}
 	}
 
 	export_csv() {
