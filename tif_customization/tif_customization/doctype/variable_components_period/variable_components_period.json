@@ -24,9 +24,18 @@
   "approved_by",
   "approved_on",
   "rejection_reason",
-  "approval_remarks"
+  "approval_remarks",
+  "otr_activity_snapshot"
  ],
  "fields": [
+  {
+   "fieldname": "otr_activity_snapshot",
+   "fieldtype": "Long Text",
+   "label": "OTR Activity Pay Snapshot",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
   {
    "fieldname": "company",
    "fieldtype": "Link",

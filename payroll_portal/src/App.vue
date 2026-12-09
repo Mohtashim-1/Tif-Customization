@@ -24,22 +24,21 @@ const navCollapsed = ref(localStorage.getItem("pp_nav_collapsed") === "1");
 
 const menus = [
 	{ id: "dashboard", title: "Dashboard", sub: "Payroll Register", short: "Dash" },
-	{ id: "create", title: "Run Payroll", sub: "New 26–25 / 21–20 cycle", short: "Run" },
+	{ id: "create", title: "Run Payroll", sub: "New 26–25 / 23–22 cycle", short: "Run" },
 	{ id: "workbench", title: "Amend Payroll", sub: "Main staff sheet", short: "Amend" },
 	{ id: "sp_edu", title: "Special Education", sub: "Sp Edu payroll", short: "SpEd" },
-	{ id: "field", title: "Field Officers", sub: "21–20 cycle", short: "Field" },
+	{ id: "field", title: "Field Officers", sub: "OTR 23–22 cycle", short: "Field" },
 	{ id: "slips", title: "Salary Slips", sub: "View & print slips", short: "Slips" },
 ];
 
 const isWorkbenchPage = computed(() => ["workbench", "sp_edu", "field"].includes(page.value));
 
-/** 21st → 20th periods belong to the Field Officers menu. */
 function isFieldOfficerPeriod(p) {
 	if (!p) return false;
 	if (p.segment) return p.segment === "field_officer";
 	const s = String(p.start_date || "");
 	const e = String(p.end_date || "");
-	return s.slice(8, 10) === "21" && e.slice(8, 10) === "20";
+	return ["21–20", "23–22"].includes(`${s.slice(8, 10)}–${e.slice(8, 10)}`);
 }
 
 function go(id) {

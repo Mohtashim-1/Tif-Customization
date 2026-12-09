@@ -1,9 +1,18 @@
 import calendar
+import json
 from collections import defaultdict
 
 import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, cint, flt, formatdate, getdate
+from tif_customization.tif_customization.otr_activity_pay import (
+	additional_salary_start,
+	approved_activity_for_slip,
+	apply_project_activity,
+	is_project_employee,
+	project_activity_for_sheet,
+	uses_otr_cycles,
+)
 
 from tif_customization.tif_customization.page.salary_register.salary_register import (
 	_employment_status,
@@ -26,6 +35,7 @@ from tif_customization.tif_customization.page.variable_components.variable_compo
 	apply_attendance_to_amounts,
 	compute_fuel_deduction,
 	field_officer_cycle_dates,
+	legacy_field_officer_cycle_dates,
 	period_segment,
 	attendance_by_employee,
 	create_custom_period,
@@ -44,6 +54,7 @@ from tif_customization.tif_customization.page.variable_components.variable_compo
 	mark_period_withdrawn,
 	period_starting_on_26th,
 	roster_count,
+	scoped_payroll_ids,
 	set_roster_excluded,
 	tif_26th_cycle_dates,
 )
@@ -151,19 +162,22 @@ def get_department_employment_chart(company=None):
 
 
 @frappe.whitelist()
-def get_tif_cycle_dates(year, month, cycle_type="tif_payroll_month"):
+def get_tif_cycle_dates(year, month, cycle_type="tif_payroll_month", company=None):
 	"""
 	Preview dates for 26th-cycle payroll.
 	cycle_type:
 	  - tif_payroll_month: June payroll => 26 May – 25 Jun
 	  - starts_on_26th: period starting 26 Jun => 26 Jun – 25 Jul
-	  - field_officer: Field Officers, Nov payroll => 21 Oct – 20 Nov
+	  - field_officer: OTR part-time/contractual, November 2026 => 23 Oct – 22 Nov
 	"""
 	year, month = int(year), int(month)
 	if cycle_type == "starts_on_26th":
 		start, end = period_starting_on_26th(year, month)
 	elif cycle_type == "field_officer":
 		start, end = field_officer_cycle_dates(year, month)
+		company = company or frappe.defaults.get_global_default("company")
+		if not uses_otr_cycles(company, end):
+			start, end = legacy_field_officer_cycle_dates(year, month)
 	else:
 		start, end = tif_26th_cycle_dates(year, month)
 	return {
@@ -179,12 +193,8 @@ def create_variable_period(company=None, start_date=None, end_date=None, year=No
 	company = company or frappe.defaults.get_global_default("company")
 
 	if cycle_type and year and month:
-		if cycle_type == "starts_on_26th":
-			start_date, end_date = period_starting_on_26th(year, month)
-		elif cycle_type == "field_officer":
-			start_date, end_date = field_officer_cycle_dates(year, month)
-		else:
-			start_date, end_date = tif_26th_cycle_dates(year, month)
+		cycle = get_tif_cycle_dates(year, month, cycle_type, company)
+		start_date, end_date = cycle["start_date"], cycle["end_date"]
 	elif not (start_date and end_date):
 		frappe.throw(_("Provide start/end dates or payroll month with cycle type."))
 
@@ -444,7 +454,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 	excluded_ids = set(get_excluded_employee_ids(company, start_date, end_date))
 	if excluded_ids:
 		slip_employees = [e for e in (slip_employees or []) if e not in excluded_ids]
-	employee_ids = list(set(employee_ids) | set(slip_employees or []))
+	employee_ids = scoped_payroll_ids(company, start_date, end_date, set(employee_ids) | set(slip_employees or []))
 
 	if not employee_ids:
 		return _empty_response(
@@ -499,7 +509,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 		filters={
 			"employee": ["in", [e.name for e in employees]],
 			"salary_component": ["in", component_names],
-			"payroll_date": ["between", [start_date, end_date]],
+			"payroll_date": ["between", [additional_salary_start(company, start_date, end_date), end_date]],
 			"docstatus": ["<", 2],
 			**({"company": company} if company else {}),
 		},
@@ -523,6 +533,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 			ads_doc_by_emp[emp][key] = row.name
 
 	slip_salary = _salary_reference_by_employee(employees, start_date, end_date, company)
+	project_activity = project_activity_for_sheet(company, start_date, end_date, employees)
 	earning_keys = [c["key"] for c in earnings]
 
 	rows = []
@@ -547,12 +558,16 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 		)
 		att = attendance_map.get(emp.name) or {}
 		amounts = apply_attendance_to_amounts(amounts, base_gross, att, earning_keys)
+		activity = project_activity.get(emp.name)
+		if activity is not None:
+			salary_row, amounts = apply_project_activity(salary_row, amounts, earning_keys, activity)
+			base_gross = activity["gross"]
 
 		deduction_keys = [c["key"] for c in deductions]
 		arrear_2_amt = flt(amounts.get("arrear_2"))
 		gross_pay = base_gross + arrear_2_amt
 		amounts["pf"] = compute_pf_deduction_amount(
-			emp.name, gross_pay, assigned_base=base_gross
+			emp.name, gross_pay, assigned_base=0 if activity is not None else base_gross
 		)
 		amounts["tax"] = _tax_amount_for_employee(emp, amounts, ads_doc_by_emp.get(emp.name, {}))
 
@@ -587,6 +602,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 				"additional_salary": docnames,
 				"salary": salary_row,
 				"attendance": att,
+				"otr_activity": activity,
 				"pf_applicable": pf_meta["pf_applicable"],
 				"pf_rate": pf_meta["pf_rate"],
 				"pf_formula_base": pf_meta["pf_formula_base"],
@@ -836,7 +852,7 @@ def compute_period_amounts(company=None, start_date=None, end_date=None, rows=No
 	if not employee_ids:
 		return {"rows": {}, "summary": {}}
 
-	emp_fields = ["name", "employee_name", "date_of_joining", "relieving_date"]
+	emp_fields = ["name", "employee_name", "date_of_joining", "relieving_date", "department", "employment_type"]
 	if frappe.db.has_column("Employee", "income_tax"):
 		emp_fields.append("income_tax")
 	# Fixed allowances on the Employee master: used when there is no last-month amount
@@ -862,6 +878,8 @@ def compute_period_amounts(company=None, start_date=None, end_date=None, rows=No
 		emp_name = row.get("employee")
 		emp = emp_by_name.get(emp_name)
 		if not emp:
+			continue
+		if uses_otr_cycles(company, end_date) and is_project_employee(emp):
 			continue
 		amounts = {k: flt(v) for k, v in (row.get("amounts") or {}).items()}
 		changed = []
@@ -1060,7 +1078,7 @@ def _employee_period_amounts(
 		filters={
 			"employee": employee,
 			"salary_component": ["in", component_names],
-			"payroll_date": ["between", [start_date, end_date]],
+			"payroll_date": ["between", [additional_salary_start(company, start_date, end_date), end_date]],
 			"docstatus": ["<", 2],
 			**({"company": company} if company else {}),
 		},
@@ -1089,11 +1107,15 @@ def _employee_period_amounts(
 	)
 	att = attendance_by_employee([emp], end_date).get(employee) or {}
 	amounts = apply_attendance_to_amounts(amounts, base_gross, att, earning_keys)
+	activity = project_activity_for_sheet(company, start_date, end_date, [emp]).get(employee)
+	if activity is not None:
+		salary_row, amounts = apply_project_activity(salary_row, amounts, earning_keys, activity)
+		base_gross = activity["gross"]
 
 	arrear_2_amt = flt(amounts.get("arrear_2"))
 	gross_pay = base_gross + arrear_2_amt
 	amounts["pf"] = compute_pf_deduction_amount(
-		employee, gross_pay, assigned_base=base_gross
+		employee, gross_pay, assigned_base=0 if activity is not None else base_gross
 	)
 	amounts["tax"] = _tax_amount_for_employee(emp, amounts, {})
 
@@ -1142,6 +1164,24 @@ def _sync_payment_entries_to_net(company, start_date, end_date, payment_entries,
 		)
 		synced.append(row)
 	return synced
+
+
+def _scope_period_entries(company, start_date, end_date, payment_entries, variable_entries):
+	if not uses_otr_cycles(company, end_date):
+		return payment_entries, variable_entries
+	payment_entries = json.loads(payment_entries) if isinstance(payment_entries, str) else payment_entries or []
+	variable_entries = json.loads(variable_entries) if isinstance(variable_entries, str) else variable_entries or []
+	ids = {entry.get("employee") for entry in (*payment_entries, *variable_entries)} - {None, ""}
+	scoped = set(scoped_payroll_ids(company, start_date, end_date, ids))
+	if ids - scoped:
+		frappe.throw(_("Some employees belong to another payroll cycle. Reload the payroll sheet and try again."))
+	projects = {
+		emp.name for emp in frappe.get_all(
+			"Employee", filters={"company": company, "name": ["in", sorted(scoped)]},
+			fields=["name", "department", "employment_type"],
+		) if is_project_employee(emp)
+	} if scoped else set()
+	return payment_entries, [entry for entry in variable_entries if entry.get("employee") not in projects]
 
 
 def _payment_details_by_employee(company, start_date, end_date, employees):
@@ -1263,6 +1303,10 @@ def save_period_draft(
 	if isinstance(variable_entries, str):
 		variable_entries = json.loads(variable_entries or "[]")
 
+	payment_entries, variable_entries = _scope_period_entries(
+		company, start_date, end_date, payment_entries, variable_entries
+	)
+
 	if save_additional_salary and variable_entries:
 		variable_result = save_variable_components(company, getdate(end_date), variable_entries)
 
@@ -1297,6 +1341,9 @@ def _persist_period_entries(
 	"""Save Additional Salary + payment details without changing period approval status."""
 	payroll_result = {"saved": 0}
 	variable_result = {"created": 0, "updated": 0, "cancelled": 0, "skipped": 0, "errors": []}
+	payment_entries, variable_entries = _scope_period_entries(
+		company, start_date, end_date, payment_entries, variable_entries
+	)
 
 	if save_additional_salary and variable_entries:
 		variable_result = save_variable_components(company, getdate(end_date), variable_entries)
@@ -1352,6 +1399,19 @@ def submit_for_coo_approval(
 	start_date, end_date = _resolve_period_dates(month, year, start_date, end_date)
 	company = company or frappe.defaults.get_global_default("company")
 
+	activity = {}
+	if uses_otr_cycles(company, end_date):
+		project_employees = frappe.get_all(
+			"Employee",
+			filters={"name": ["in", get_included_employee_ids(company, start_date, end_date) or [""]]},
+			fields=["name", "department", "employment_type"],
+		)
+		activity = project_activity_for_sheet(company, start_date, end_date, project_employees)
+		if activity and not frappe.db.exists("OTR Activity Charge", {
+			"company": company, "effective_from": ["<=", end_date], "rate": [">", 0],
+		}):
+			frappe.throw(_("Set up OTR Activity Charges before submitting this payroll for approval."))
+
 	save_period_draft(
 		month=month,
 		year=year,
@@ -1364,6 +1424,9 @@ def submit_for_coo_approval(
 	)
 
 	period = mark_period_submitted_for_approval(company, start_date, end_date)
+	if uses_otr_cycles(company, end_date):
+		frappe.db.set_value("Variable Components Period", period["name"], "otr_activity_snapshot",
+			json.dumps(activity, default=str))
 	_notify_coo_for_approval(period, company, start_date, end_date)
 
 	return {
@@ -2056,6 +2119,8 @@ def _employees_for_payroll_entry(company, start_date, end_date, employee_ids):
 	from hrms.payroll.doctype.payroll_entry.payroll_entry import get_employee_list, get_salary_structure
 
 	employee_ids = list({e for e in (employee_ids or []) if e})
+	if set(employee_ids) - set(scoped_payroll_ids(company, start_date, end_date, employee_ids)):
+		frappe.throw(_("Some employees belong to another payroll cycle. Reload the payroll sheet."))
 	if not employee_ids:
 		return [], employee_ids
 
@@ -2134,7 +2199,20 @@ def create_payroll_from_variable_components(
 	if not employees:
 		frappe.throw(_("Select at least one employee for payroll."))
 
-	emp_rows, missing = _employees_for_payroll_entry(company, start_date, end_date, employees)
+	project_pay = {
+		employee: approved_activity_for_slip(employee, company, start_date, end_date)
+		for employee in employees
+	} if uses_otr_cycles(company, end_date) else {}
+	payable_employees = [
+		employee for employee in employees
+		if project_pay.get(employee) is None or project_pay[employee]["gross"] > 0
+	]
+	if not payable_employees:
+		frappe.throw(_("There are no payable activities for the selected employees."))
+
+	emp_rows, missing = _employees_for_payroll_entry(company, start_date, end_date, payable_employees)
+	if any(project_pay.get(employee) for employee in missing):
+		frappe.throw(_("A project employee with payable activities is missing an eligible Salary Structure Assignment."))
 	if not emp_rows:
 		frappe.throw(
 			_("None of the selected employees are eligible for payroll (active Salary Structure Assignment required).")

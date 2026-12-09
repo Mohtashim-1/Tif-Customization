@@ -8,13 +8,6 @@ const props = defineProps({
 });
 defineEmits(["navigate"]);
 
-const nav = [
-	{ id: "dashboard", label: "Dashboard", icon: "▦" },
-	{ id: "trainers", label: "Trainers", icon: "◎" },
-	{ id: "schedule", label: "Schedule", icon: "☰" },
-	{ id: "programs", label: "Training Programs", icon: "◇" },
-];
-
 const cal = computed(() => {
 	const d = props.calendarDate instanceof Date ? props.calendarDate : new Date();
 	const year = d.getFullYear();
@@ -45,15 +38,13 @@ const cal = computed(() => {
 
 		<nav class="nav">
 			<button
-				v-for="item in nav"
-				:key="item.id"
 				class="nav-item"
-				:class="{ active: active === item.id }"
+				:class="{ active: active === 'dashboard' }"
 				type="button"
-				@click="$emit('navigate', item.id)"
+				@click="$emit('navigate', 'dashboard')"
 			>
-				<span class="nav-ico">{{ item.icon }}</span>
-				{{ item.label }}
+				<span class="nav-ico" aria-hidden="true">▦</span>
+				Dashboard
 			</button>
 		</nav>
 

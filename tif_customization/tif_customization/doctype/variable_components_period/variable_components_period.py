@@ -5,7 +5,11 @@ import calendar
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_months, formatdate, getdate
+from frappe.utils import formatdate, getdate
+
+from tif_customization.tif_customization.page.variable_components.variable_components_roster import (
+	is_field_officer_period,
+)
 
 
 class VariableComponentsPeriod(Document):
@@ -17,7 +21,7 @@ class VariableComponentsPeriod(Document):
 		if not self.period_label:
 			end = self.end_date
 			start = self.start_date
-			prefix = "Field Officers · " if (start.day == 21 and end.day == 20) else ""
+			prefix = "Field Officers · " if is_field_officer_period(start, end) else ""
 			self.period_label = (
 				f"{prefix}{calendar.month_name[end.month]} {end.year} "
 				f"({formatdate(self.start_date)} – {formatdate(self.end_date)})"

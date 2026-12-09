@@ -40,6 +40,10 @@ const editableKeys = ref([]);
 /** Field Officers (21–20) sheet shown read-only at the bottom of Amend Payroll. */
 const foSheet = ref(null);
 const foPeriod = ref(null);
+const fieldCycle = computed(() => {
+	const { start_date, end_date } = foPeriod.value || {};
+	return start_date && end_date ? `${start_date.slice(8, 10)}–${end_date.slice(8, 10)}` : "23–22";
+});
 
 /**
  * Every column of the sheet in Excel order:
@@ -116,7 +120,7 @@ const foCanSave = computed(
 		!["Pending COO Approval", "Approved", "Finalized"].includes(foPeriod.value?.status || "Draft")
 );
 function rowEditable(r) {
-	if (r.has_issue) return false;
+	if (r.has_issue || r.otr_activity) return false;
 	return r._fo ? foCanSave.value : canSave.value;
 }
 function recalcAny(r) {
@@ -151,7 +155,7 @@ const flatRows = computed(() => {
 		}
 	}
 	if (segment === "main" && foSheet.value) {
-		const tag = `Field Officers (${foPeriod.value?.label || "21–20 cycle"})`;
+		const tag = `Field Officers (${foPeriod.value?.label || fieldCycle.value + " cycle"})`;
 		for (const sec of foSheet.value.sections || []) {
 			const rows = (sec.rows || []).filter((r) => r && r.employee);
 			if (!rows.length) continue;
@@ -174,7 +178,7 @@ const pageSubtitle = computed(() =>
 	props.segment === "special_education"
 		? "Sp Edu staff only — amounts are editable; save keeps your adjustments."
 		: isFieldSegment.value
-			? "Field officers (OTR) are paid on a 21st → 20th cycle."
+			? "Part-time and contractual OTR payroll uses the 23rd to the 22nd from November 2026."
 			: null
 );
 
@@ -183,7 +187,7 @@ function isFieldOfficerPeriod(p) {
 	if (p.segment) return p.segment === "field_officer";
 	const s = String(p.start_date || "");
 	const e = String(p.end_date || "");
-	return s.slice(8, 10) === "21" && e.slice(8, 10) === "20";
+	return ["21–20", "23–22"].includes(`${s.slice(8, 10)}–${e.slice(8, 10)}`);
 }
 
 /** Field Officers menu lists only 21–20 periods; other menus hide them. */
@@ -386,6 +390,15 @@ function buildPayload(fo = false) {
 		if (r._type !== "row" || !!r._fo !== fo) continue;
 		if (fo && r.has_issue) continue;
 		employees.push(r.employee);
+		if (r.otr_activity) {
+			payment_entries.push({
+				employee: r.employee,
+				payment_mode: r.payment?.payment_mode || "Bank",
+				bank_name: r.payment?.bank_name || r.default_bank_name || "",
+				payable_amount: r.projected_net_pay || null,
+			});
+			continue;
+		}
 		for (const col of earnDed) {
 			if (col.key === "pf") continue;
 			variable_entries.push({
@@ -638,13 +651,10 @@ async function loadFieldOfficerSheet() {
 	foPeriod.value = null;
 	if (props.segment !== "main" || !sheet.value?.end_date) return;
 	const month = String(sheet.value.end_date).slice(0, 7);
-	const p = (periodList.value || []).find((x) => {
-		const fo = x.segment
-			? x.segment === "field_officer"
-			: String(x.start_date || "").slice(8, 10) === "21" &&
-			  String(x.end_date || "").slice(8, 10) === "20";
-		return fo && String(x.end_date || "").slice(0, 7) === month;
-	});
+	const periods = (periodList.value || []).filter(
+		(x) => isFieldOfficerPeriod(x) && String(x.end_date || "").slice(0, 7) === month
+	);
+	const p = periods.find((x) => x.end_date.endsWith("-22")) || periods[0];
 	if (!p) return;
 	try {
 		const data = await apiGet(m("get_sheet"), {
@@ -750,7 +760,7 @@ async function run(action, extra = {}) {
 					payment_entries: JSON.stringify(fp.payment_entries),
 					variable_entries: JSON.stringify(fp.variable_entries),
 				});
-				foMsg = ` Field officers saved to ${foPeriod.value.label || "their 21–20 period"}.`;
+				foMsg = ` Field officers saved to ${foPeriod.value.label || fieldCycle.value}.`;
 			}
 		}
 		if (action === "save") res = await apiPost(m("save_draft"), args);
@@ -809,7 +819,10 @@ onMounted(async () => {
 				</p>
 				<p v-if="pageSubtitle" class="pp-hint" style="margin-top: 0.25rem">{{ pageSubtitle }}</p>
 			</div>
-			<button class="pp-btn pp-btn-ghost" type="button" @click="emit('back')">Dashboard</button>
+			<div class="pp-actions">
+				<a v-if="isFieldSegment" class="pp-btn pp-btn-ghost" href="/app/otr-activity-charge">OTR Activity Charges</a>
+				<button class="pp-btn pp-btn-ghost" type="button" @click="emit('back')">Dashboard</button>
+			</div>
 		</div>
 
 		<div v-if="error" class="pp-alert error">{{ error }}</div>
@@ -841,7 +854,7 @@ onMounted(async () => {
 				<div v-if="!visiblePeriods.length" class="pp-empty">
 					<template v-if="isFieldSegment">
 						No field officer periods yet. Create one from Run Payroll → Cycle type
-						“Field Officers (21 → 20)”.
+							“OTR part-time and contractual”.
 					</template>
 					<template v-else>No periods found. Create one from the Create Payroll menu.</template>
 				</div>
@@ -1065,8 +1078,8 @@ onMounted(async () => {
 										<span v-if="r._fo" class="wb-fo-note">
 											{{
 												foCanSave
-													? "editable here · Save draft saves them to their own 21–20 period"
-													: `read-only · 21–20 period is ${foPeriod?.status || "locked"}`
+											? `Editable here · saved to the ${fieldCycle} cycle`
+											: `Read-only · ${fieldCycle} cycle is ${foPeriod?.status || "locked"}`
 											}}
 										</span>
 									</td>
@@ -1096,11 +1109,18 @@ onMounted(async () => {
 											<span
 												v-if="r._fo"
 												class="wb-fo-tag"
-												:title="`21–20 period · ${r._fo_status}`"
-												>Field Officer · 21–20</span
+										:title="`${fieldCycle} period · ${r._fo_status}`"
+										>Field Officer · {{ fieldCycle }}</span
 											>
 										</div>
 										<div v-if="r.has_issue" class="wb-issue-msg">{{ r.issue_message }}</div>
+									<details v-if="r.otr_activity">
+										<summary>{{ r.otr_activity.count }} rated activities</summary>
+										<div v-for="activity in r.otr_activity.activities" :key="activity.visit">
+											<a :href="`/app/field-visit/${encodeURIComponent(activity.visit)}`" target="_blank" rel="noopener">{{ activity.date }} {{ activity.type }}</a>
+											{{ money(activity.rate) }}
+										</div>
+									</details>
 									</td>
 									<td class="wb-sticky wb-sticky-3 wb-dept-cell">
 										{{ r.department || "—" }}

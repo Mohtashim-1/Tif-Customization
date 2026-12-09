@@ -49,8 +49,8 @@ const years = computed(() => {
 const cycleHint = computed(() => {
 	if (form.cycle_type === "starts_on_26th") return "Period starts on the 26th of the selected month.";
 	if (form.cycle_type === "field_officer")
-		return "Field officers only (OTR): previous 21st → selected month 20th. Opens in the Field Officers menu.";
-	return "Payroll month uses previous 26th → selected month 25th (TIF cycle). Field officers are not included.";
+		return "Part-time and contractual OTR payroll opens in the Field Officers menu.";
+	return "Previous 26th to selected month 25th, including full-time OTR employees.";
 });
 
 const importMonthLabel = computed(() => {
@@ -62,6 +62,7 @@ async function refreshPreview() {
 	error.value = "";
 	try {
 		preview.value = await apiGet(m("preview_cycle"), {
+			company: props.company,
 			year: form.year,
 			month: form.month,
 			cycle_type: form.cycle_type,
@@ -217,7 +218,7 @@ onMounted(refreshPreview);
 							<select v-model="form.cycle_type">
 								<option value="tif_payroll_month">TIF payroll month (26 → 25)</option>
 								<option value="starts_on_26th">Starts on 26th of month</option>
-								<option value="field_officer">Field Officers (21 → 20)</option>
+							<option value="field_officer">OTR part-time and contractual</option>
 							</select>
 							<p class="pp-hint" style="margin-top: 0.4rem">{{ cycleHint }}</p>
 						</div>

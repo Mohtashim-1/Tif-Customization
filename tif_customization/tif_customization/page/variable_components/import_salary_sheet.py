@@ -15,6 +15,7 @@ from tif_customization.tif_customization.page.variable_components.variable_compo
 	compute_fuel_deduction,
 	employee_payroll_block_reason,
 	initialize_period_roster,
+	scoped_payroll_ids,
 	set_roster_excluded,
 	tif_26th_cycle_dates,
 )
@@ -461,6 +462,20 @@ def import_salary_sheet_to_variable_components(
 			continue
 		matched_emps.append(emp)
 		parsed_matched.append((row, emp))
+
+	scoped = set(scoped_payroll_ids(company, start_date, end_date, {emp.name for emp in matched_emps}))
+	for row, emp in parsed_matched:
+		if emp.name not in scoped and emp.name not in issues_by_emp:
+			issue = {
+				"employee": emp.name,
+				"employee_name": emp.employee_name,
+				"excel_name": row["excel_name"],
+				"message": _("Employee belongs to another payroll cycle."),
+			}
+			issues_by_emp[emp.name] = issue
+			issues.append(issue)
+	parsed_matched = [(row, emp) for row, emp in parsed_matched if emp.name in scoped]
+	matched_emps = [emp for emp in matched_emps if emp.name in scoped]
 
 	att_map = attendance_by_employee(matched_emps, payroll_date) if matched_emps else {}
 

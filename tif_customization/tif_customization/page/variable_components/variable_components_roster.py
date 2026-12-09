@@ -5,6 +5,7 @@ import calendar
 import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, cint, flt, formatdate, getdate
+from tif_customization.tif_customization.otr_activity_pay import is_otr_full_time, otr_employees, uses_otr_cycles
 
 _PAYROLL_MONTHS = [
 	"January",
@@ -62,20 +63,28 @@ FIELD_OFFICERS_ON_MAIN_CYCLE = frozenset(
 
 
 def is_field_officer_period(start_date, end_date):
-	"""A 21st → 20th period is a field officer payroll period."""
 	if not (start_date and end_date):
 		return False
 	start, end = getdate(start_date), getdate(end_date)
-	return start.day == 21 and end.day == 20
+	return (start, end) in (
+		legacy_field_officer_cycle_dates(end.year, end.month),
+		field_officer_cycle_dates(end.year, end.month),
+	)
 
 
-def field_officer_cycle_dates(year, month):
+def legacy_field_officer_cycle_dates(year, month):
 	"""Field officer payroll month (by end date): Nov 2026 => 21 Oct 2026 – 20 Nov 2026."""
 	year, month = int(year), int(month)
 	end = getdate(f"{year}-{month:02d}-20")
 	prev = add_months(getdate(f"{year}-{month:02d}-01"), -1)
 	start = getdate(f"{prev.year}-{prev.month:02d}-21")
 	return start, end
+
+
+def field_officer_cycle_dates(year, month):
+	year, month = int(year), int(month)
+	prev = add_months(getdate(f"{year}-{month:02d}-01"), -1)
+	return getdate(f"{prev.year}-{prev.month:02d}-23"), getdate(f"{year}-{month:02d}-22")
 
 
 def field_officer_employee_ids(company=None):
@@ -99,7 +108,7 @@ def field_officer_employee_ids(company=None):
 
 
 def period_segment(start_date, end_date):
-	"""'field_officer' for 21–20 periods, else 'main'."""
+	"""Both historical and current Field Officer cycle dates share the field menu."""
 	return "field_officer" if is_field_officer_period(start_date, end_date) else "main"
 
 
@@ -108,11 +117,34 @@ def _roster_scope(company, start_date, end_date):
 	Which employees belong on this period's roster.
 	Returns (keep_only, leave_out): sets of employee ids, or None.
 	"""
-	if is_field_officer_period(start_date, end_date):
+	start, end = getdate(start_date), getdate(end_date)
+	if uses_otr_cycles(company, end):
+		otr = otr_employees(company)
+		otr_ids = {employee.name for employee in otr}
+		part_time = {employee.name for employee in otr if not is_otr_full_time(employee.employment_type)}
+		legacy = field_officer_employee_ids(company) - otr_ids
+		if (start, end) == field_officer_cycle_dates(end.year, end.month):
+			return part_time, None
+		if (start, end) == legacy_field_officer_cycle_dates(end.year, end.month):
+			return legacy, None
+		if (start, end) == tif_26th_cycle_dates(end.year, end.month):
+			return None, part_time | legacy
+		return None, otr_ids | legacy
+	if is_field_officer_period(start, end):
 		return field_officer_employee_ids(company), None
 	if getdate(end_date) >= MAIN_CYCLE_EXCLUDES_FIELD_OFFICERS_FROM:
 		return None, field_officer_employee_ids(company)
 	return None, None
+
+
+def scoped_payroll_ids(company, start_date, end_date, employee_ids):
+	if not uses_otr_cycles(company, end_date):
+		return list(employee_ids)
+	keep_only, leave_out = _roster_scope(company, start_date, end_date)
+	return [
+		employee for employee in employee_ids
+		if (keep_only is None or employee in keep_only) and employee not in (leave_out or ())
+	]
 
 
 def get_active_employees(company, start_date, end_date):
@@ -318,7 +350,7 @@ def get_included_employee_ids(company, start_date, end_date):
 		},
 		pluck="employee",
 	)
-	return list(rows or [])
+	return scoped_payroll_ids(company, start_date, end_date, rows or [])
 
 
 def get_excluded_employee_ids(company, start_date, end_date):

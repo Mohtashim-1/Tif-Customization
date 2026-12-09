@@ -19,18 +19,18 @@ CARD_ORDER = [
 PORTAL_LINKS = {
 	"Program": [
 		{
-			"label": "Training Schedule (UAT)",
+			"label": "Training Schedule",
 			"link_type": "URL",
 			"link_to": "/training-schedule",
 			"is_query_report": 0,
-			"highlight": False,
+			"highlight": True,
 		},
 		{
-			"label": "Teacher Training Dashboard (UAT)",
+			"label": "Teacher Training Dashboard",
 			"link_type": "URL",
 			"link_to": "/app/teacher-training-dashboard",
 			"is_query_report": 0,
-			"highlight": False,
+			"highlight": True,
 		},
 	],
 	"School": [

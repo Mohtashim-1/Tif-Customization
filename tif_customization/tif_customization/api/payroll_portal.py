@@ -192,9 +192,9 @@ def list_periods(company=None):
 
 
 @frappe.whitelist()
-def preview_cycle(year, month, cycle_type="tif_payroll_month"):
+def preview_cycle(year, month, cycle_type="tif_payroll_month", company=None):
 	_assert_portal_access()
-	return _vc("get_tif_cycle_dates")(year, month, cycle_type=cycle_type)
+	return _vc("get_tif_cycle_dates")(year, month, cycle_type=cycle_type, company=company)
 
 
 @frappe.whitelist()
