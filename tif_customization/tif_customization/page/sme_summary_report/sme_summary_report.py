@@ -24,14 +24,18 @@ from tif_customization.tif_customization.field_visit_travel_cost import (
 	aggregate_visit_expenses_by_staff,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
-	KPI_ACTIVITIES,
 	REGION_KEYS,
 	REGION_LABELS,
-	REGION_SUMMARY,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
 	_count_actuals,
-	_points_for_scoring,
+)
+from tif_customization.tif_customization.sme_kpi_policy import (
+	collect_actuals,
+	per_day_points,
+	region_label,
+	resolve_working_days,
+	score_actuals,
 )
 
 SME_DESIGNATION = "School Marketing Executive"
@@ -234,7 +238,7 @@ def get_report_data(filters=None):
 
 	filters = _parse_filters(filters)
 	from_date, to_date = _resolve_dates(filters)
-	working_days = cint(filters.get("working_days") or 0) or _weekday_count(from_date, to_date)
+	working_days = resolve_working_days(filters, from_date, to_date)
 	region = (filters.get("region") or "karachi").strip().lower()
 	if region not in REGION_KEYS:
 		region = "karachi"
@@ -246,9 +250,7 @@ def get_report_data(filters=None):
 	visit_stats = _load_visit_stats(from_date, to_date, staff_rows)
 	expenses = _load_expenses(from_date, to_date, staff_rows)
 
-	expected_points_by_region = {
-		rk: working_days * REGION_SUMMARY[rk]["per_day_target_points"] for rk in REGION_KEYS
-	}
+	expected_points_by_region = {rk: working_days * per_day_points(rk) for rk in REGION_KEYS}
 	default_expected = expected_points_by_region.get(region) or expected_points_by_region["karachi"]
 	rows = []
 	totals = defaultdict(float)
@@ -268,14 +270,17 @@ def get_report_data(filters=None):
 		# Grand Total = Marketing + Meetings + all M&E visits (not training schools/participants)
 		grand_total = followup + new + meetings + me
 		expense_amt = flt(expenses.get(key) or 0)
-		difference = visited_days - working_days
+		staff_working_days = working_days
+		if not cint(filters.get("working_days") or 0):
+			staff_working_days = resolve_working_days({}, from_date, to_date, staff.get("employee")) or working_days
+		difference = visited_days - staff_working_days
 
 		staff_region = _staff_region(staff) or region
-		staff_expected = expected_points_by_region.get(staff_region) or default_expected
+		per_day = per_day_points(staff_region)
+		staff_expected = staff_working_days * per_day
 		earned_points, score_pct, actuals = _compute_score(
 			staff, from_date, to_date, staff_region, staff_expected, stats
 		)
-		per_day = REGION_SUMMARY.get(staff_region, REGION_SUMMARY["karachi"])["per_day_target_points"]
 		breakdown = _points_breakdown(actuals, staff_region)
 
 		row = {
@@ -304,7 +309,7 @@ def get_report_data(filters=None):
 			"score": score_pct,
 			"score_points": flt(earned_points, 2),
 			"score_pct": flt(score_pct, 2),
-			"working_days": working_days,
+			"working_days": staff_working_days,
 			"per_day_points": per_day,
 			"points_breakdown": breakdown,
 		}
@@ -370,7 +375,7 @@ def get_report_data(filters=None):
 			{
 				"key": rk,
 				"label": REGION_LABELS[rk],
-				"per_day": REGION_SUMMARY[rk]["per_day_target_points"],
+				"per_day": per_day_points(rk),
 			}
 			for rk in REGION_KEYS
 		],
@@ -852,56 +857,21 @@ def _load_expenses(from_date, to_date, staff_rows):
 
 
 def _compute_score(staff, from_date, to_date, region, expected_points, stats):
-	"""KPI achievement % for the period.
-
-	Uses Target Base point weights, but workshop_registration scores by number of
-	training sessions (not sum of participants) so one large session cannot inflate
-	Score to thousands of points / >1000%.
-	"""
+	"""Monthly KPI points for the period, using SME KPI Settings."""
 	staff_token = staff.get("user_id") or staff.get("employee_name") or staff.get("employee") or ""
 	tokens = set(staff.get("match_values") or [])
-	# One expand is enough: user_id/name lookup adds email + dotted name variants.
 	tokens.update(expand_staff_tokens(staff_token))
 	if not staff_token and tokens:
 		staff_token = next(iter(tokens))
-	actuals = (
-		_count_actuals(
-			from_date, to_date, staff_token, staff_tokens=list(tokens), submitted_only=True
-		)
-		if staff_token
-		else {}
-	)
-
-	# Correct workshop_registration: count sessions attributed to this SME, not heads
-	actuals["workshop_registration"] = cint((stats or {}).get("trainings") or 0)
-
-	score = 0.0
-	for activity in KPI_ACTIVITIES:
-		cfg = (activity.get("targets") or {}).get(region) or {}
-		points = _points_for_scoring(cfg)
-		score += flt(actuals.get(activity["metric"], 0)) * points
-
+	actuals = collect_actuals(from_date, to_date, staff_token, list(tokens)) if staff_token else {}
+	score, _yearly, _lines = score_actuals(region, actuals)
 	pct = (score / expected_points * 100) if expected_points else 0
 	return flt(score, 2), flt(pct, 2), actuals
 
 
 def _points_breakdown(actuals, region):
-	"""One line per Target Base KPI: actual × region points = earned."""
-	lines = []
-	for activity in KPI_ACTIVITIES:
-		cfg = (activity.get("targets") or {}).get(region) or {}
-		points = _points_for_scoring(cfg)
-		actual = flt(actuals.get(activity["metric"], 0))
-		lines.append(
-			{
-				"key": activity["key"],
-				"label": activity["label"],
-				"metric": activity["metric"],
-				"actual": flt(actual, 2),
-				"points": flt(points, 2),
-				"earned": flt(actual * points, 2),
-			}
-		)
+	"""Monthly rows earn actual × score points. Yearly rows stay out of the monthly score."""
+	_score, _yearly, lines = score_actuals(region, actuals or {})
 	return lines
 
 

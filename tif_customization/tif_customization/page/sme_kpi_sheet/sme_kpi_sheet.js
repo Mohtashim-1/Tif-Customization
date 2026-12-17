@@ -136,7 +136,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 				label: __("Excel Sheet"),
 				fieldname: "sheet",
 				fieldtype: "Select",
-				options: "\nkarachi\nurban\nrural",
+				options: "\nkarachi\npunjab\nurban\nrural",
 				default: "",
 			}),
 			from_date: this.make_filter({
@@ -154,11 +154,10 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 				reqd: 1,
 			}),
 			working_days: this.make_filter({
-				label: __("Working Days"),
+				label: __("Working Days (auto if blank)"),
 				fieldname: "working_days",
 				fieldtype: "Int",
-				default: 21,
-				reqd: 1,
+				default: "",
 			}),
 		};
 
@@ -166,6 +165,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 			const $sel = $(this.filters.sheet.$input);
 			$sel.find('option[value=""]').text(__("Auto (from Field Officer)"));
 			$sel.find('option[value="karachi"]').text(__("Karachi"));
+			$sel.find('option[value="punjab"]').text(__("Punjab"));
 			$sel.find('option[value="urban"]').text(__("Other Province Urban Areas"));
 			$sel.find('option[value="rural"]').text(__("Other Province Rural Areas"));
 			if (route.division) {
@@ -173,7 +173,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 					Karachi: "karachi",
 					"Urban Areas": "urban",
 					"Rural Areas": "rural",
-					Punjab: "urban",
+					Punjab: "punjab",
 				};
 				if (map[route.division]) this.filters.sheet.set_value(map[route.division]);
 			}
@@ -218,7 +218,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 			this.filters.sheet.set_value("");
 			this.filters.from_date.set_value(frappe.datetime.month_start(today));
 			this.filters.to_date.set_value(today);
-			this.filters.working_days.set_value(21);
+			this.filters.working_days.set_value("");
 			this.show_placeholder();
 		});
 		if (this.page && this.page.set_primary_action) {
@@ -256,7 +256,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 			sheet: (this.filters.sheet.get_value() || "").trim(),
 			from_date,
 			to_date,
-			working_days: cint(this.filters.working_days.get_value()) || 21,
+			working_days: cint(this.filters.working_days.get_value()) || "",
 		};
 	}
 

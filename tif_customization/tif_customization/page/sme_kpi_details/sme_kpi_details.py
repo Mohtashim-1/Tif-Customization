@@ -27,12 +27,18 @@ from tif_customization.tif_customization.field_visit_permissions import (
 )
 from tif_customization.tif_customization.model_school import department_count_sql
 from tif_customization.tif_customization.page.sme_kpi_sheet.sme_kpi_sheet import (
-	SHEET_META,
 	_build_rows,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
 	FISCAL_MONTHS,
-	INCREMENT_SCALE,
+)
+from tif_customization.tif_customization.sme_kpi_policy import (
+	increment_scale,
+	outcome_targets,
+	per_day_points,
+	region_label,
+	submitted_only,
+	weights,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
 	_count_actuals,
@@ -45,6 +51,7 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 
 ACTIVITY_WEIGHT = 0.70
 OUTCOME_WEIGHT = 0.30
+SHEET_KEYS = ("karachi", "punjab", "urban", "rural")
 
 # Yearly compulsory mins from KPI Details policy (all areas)
 OUTCOME_TARGETS = (
@@ -142,8 +149,8 @@ def get_report_data(filters=None):
 			"to_date": str(to_date),
 			"ytd_from": str(ytd_from),
 			"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
-			"activity_weight": ACTIVITY_WEIGHT,
-			"outcome_weight": OUTCOME_WEIGHT,
+			"activity_weight": detail.get("activity_weight"),
+			"outcome_weight": detail.get("outcome_weight"),
 			**detail,
 		}
 
@@ -189,8 +196,8 @@ def get_report_data(filters=None):
 		"to_date": str(to_date),
 		"ytd_from": str(ytd_from),
 		"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
-		"activity_weight": ACTIVITY_WEIGHT,
-		"outcome_weight": OUTCOME_WEIGHT,
+		"activity_weight": weights()[0],
+		"outcome_weight": weights()[1],
 		"rows": rows,
 		"footnotes": _footnotes(),
 	}
@@ -213,11 +220,9 @@ def get_working_days(filters=None):
 def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None, include_months=False):
 	officer = _officer_full(staff, officer_row=officer_row)
 	sheet = (filters.get("sheet") or "").strip().lower()
-	if sheet not in SHEET_META:
+	if sheet not in SHEET_KEYS:
 		sheet = (officer or {}).get("region") or "karachi"
-		if sheet == "punjab":
-			sheet = "urban"
-	if sheet not in SHEET_META:
+	if sheet not in SHEET_KEYS:
 		sheet = "karachi"
 
 	tokens = _staff_match_tokens(staff, officer)
@@ -235,7 +240,11 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 	period_actuals = _enriched_actuals(from_date, to_date, staff, tokens)
 	ytd_actuals = _enriched_actuals(ytd_from, to_date, staff, tokens)
 
-	meta = SHEET_META[sheet]
+	meta = {
+		"excel_title": region_label(sheet),
+		"per_day_points": per_day_points(sheet),
+		"theme": "blue" if sheet in ("punjab", "urban") else "tan",
+	}
 	rows, monthly_total, _yearly_total = _build_rows(sheet, period_actuals)
 	activity_rows = _activity_rows_for_detail(rows, from_date, to_date, tokens)
 
@@ -245,11 +254,12 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 
 	outcome_rows = []
 	outcome_pcts = []
-	for cfg in OUTCOME_TARGETS:
+	for cfg in outcome_targets(sheet):
 		actual = flt(ytd_actuals.get(cfg["key"], 0))
 		target = flt(cfg["target"])
 		pct = min(100.0, actual / target * 100) if target else 0.0
-		outcome_pcts.append(pct)
+		if target:
+			outcome_pcts.append(pct)
 		outcome_rows.append(
 			{
 				"key": cfg["key"],
@@ -261,7 +271,8 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 			}
 		)
 	outcome_pct = sum(outcome_pcts) / len(outcome_pcts) if outcome_pcts else 0.0
-	overall_pct = ACTIVITY_WEIGHT * activity_pct + OUTCOME_WEIGHT * outcome_pct
+	activity_weight, outcome_weight = weights()
+	overall_pct = activity_weight * activity_pct + outcome_weight * outcome_pct
 	fy_start_year = cint(filters.get("fiscal_year_start") or _fiscal_year_start(to_date.year, to_date.month))
 
 	months = []
@@ -308,7 +319,7 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 		"ytd_activity_pct": flt(ytd_activity_pct, 2),
 		"yearly_target_score": flt(yearly_target_score, 2),
 		"yearly_achievement_pct": flt(yearly_achievement_pct, 2),
-		"increment_scale": INCREMENT_SCALE,
+		"increment_scale": increment_scale(),
 		"increment_tier": increment_tier,
 		"increment_achieved": (increment_tier or {}).get("increment") or "",
 		"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
@@ -369,7 +380,7 @@ def _activity_rows_for_detail(rows, from_date, to_date, tokens):
 
 def _enriched_actuals(from_date, to_date, staff, tokens):
 	actuals = _count_actuals(
-		from_date, to_date, staff, staff_tokens=tokens, submitted_only=True
+		from_date, to_date, staff, staff_tokens=tokens, submitted_only=submitted_only()
 	)
 	actuals["enrolment"] = _child_count(
 		"Field Visit Enrolment Participant", from_date, to_date, tokens
@@ -703,8 +714,7 @@ def _outcome_actual(detail, key):
 
 def _fiscal_month_rows(staff, tokens, officer, sheet, fy_start):
 	"""Jul–Jun activity points / % using each month's own working days."""
-	meta = SHEET_META[sheet]
-	per_day = meta["per_day_points"]
+	per_day = per_day_points(sheet)
 	employee = (officer or {}).get("employee")
 	today_d = getdate(today())
 	out = []
@@ -755,9 +765,18 @@ def _fiscal_month_rows(staff, tokens, officer, sheet, fy_start):
 def _footnotes():
 	return [
 		_("Only submitted Field Visits are counted. Draft documents are excluded."),
-		_("Activity % = period points ÷ (working days × daily points). Daily points: Karachi 6, Urban 5, Rural 4."),
-		_("Outcome % = average of yearly compulsory mins (YTD). Registered Schools = distinct school names where any book, workshop, or program is running on a submitted Field Visit."),
-		_("Overall % = 70% activity + 30% outcome. Annual increment band uses Overall %."),
+		_(
+			"Activity % = period points ÷ (working days × daily points). Daily points: Karachi {0}, Punjab {1}, Urban {2}, Rural {3}."
+		).format(
+			per_day_points("karachi"),
+			per_day_points("punjab"),
+			per_day_points("urban"),
+			per_day_points("rural"),
+		),
+		_("Outcome % = average of yearly compulsory mins (YTD). A minimum of 0 is skipped for that region."),
+		_(
+			"Overall % = {0}% activity + {1}% outcome. Annual increment band uses Overall %."
+		).format(flt(weights()[0] * 100, 0), flt(weights()[1] * 100, 0)),
 		_("* Model School A: Affiliated with at least one Program of 3 departments."),
 		_("** Model School B: Affiliated with at least one Program of 2 departments."),
 		_("*** Total expected target points depend on total no of working days."),

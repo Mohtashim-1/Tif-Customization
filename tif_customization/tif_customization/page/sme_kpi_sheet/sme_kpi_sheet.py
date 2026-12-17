@@ -18,6 +18,15 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 	_staff_match_tokens,
 	get_staff_options as _get_staff_options,
 )
+from tif_customization.tif_customization.sme_kpi_policy import (
+	collect_actuals,
+	per_day_points,
+	points_for,
+	region_label,
+	resolve_working_days,
+	score_row,
+	yearly_points_cap,
+)
 
 # Excel sheet keys → Field Officer division / region
 SHEET_META = {
@@ -318,22 +327,26 @@ def get_report_data(filters=None):
 	officer = _resolve_field_officer(staff)
 
 	sheet = (filters.get("sheet") or "").strip().lower()
-	if sheet not in SHEET_META:
-		# Auto from Field Officer division
+	if sheet not in ("karachi", "punjab", "urban", "rural"):
 		sheet = (officer or {}).get("region") or "karachi"
-		if sheet == "punjab":
-			sheet = "urban"  # Punjab uses urban-like sheet in Excel V7 (no Punjab tab)
-	if sheet not in SHEET_META:
+	if sheet not in ("karachi", "punjab", "urban", "rural"):
 		sheet = "karachi"
 
-	working_days = cint(filters.get("working_days") or 21)
 	from_date, to_date = _dates(filters)
+	employee = None
+	if officer and officer.get("officer"):
+		employee = frappe.db.get_value("Field Officer", officer.get("officer"), "employee")
+	working_days = resolve_working_days(filters, from_date, to_date, employee)
 	fy_start = cint(filters.get("fiscal_year_start") or _fiscal_year_start(to_date.year, to_date.month))
 
 	tokens = _staff_match_tokens(staff, officer)
-	actuals = _sheet_actuals(from_date, to_date, staff, tokens)
+	actuals = collect_actuals(from_date, to_date, staff, tokens)
 
-	meta = SHEET_META[sheet]
+	meta = {
+		"excel_title": region_label(sheet),
+		"per_day_points": per_day_points(sheet),
+		"theme": "blue" if sheet in ("punjab", "urban") else "tan",
+	}
 	rows, monthly_total, yearly_total = _build_rows(sheet, actuals)
 
 	expected = working_days * meta["per_day_points"]
@@ -341,7 +354,9 @@ def get_report_data(filters=None):
 	percent = (achieved / expected * 100) if expected else 0
 
 	visit_bd = get_visit_type_breakdown(from_date, to_date, staff)
-	months = _fiscal_months(staff, tokens, sheet, fy_start, working_days)
+	months = _fiscal_months(
+		staff, tokens, sheet, fy_start, working_days, filters, employee
+	)
 	# Put current period score into matching month row
 	cur_month = from_date.month
 	cur_year = from_date.year
@@ -350,7 +365,8 @@ def get_report_data(filters=None):
 			m["score"] = flt(achieved, 2)
 			m["percent"] = flt(percent, 2)
 			m["yearly_score"] = flt(yearly_total, 2)
-			m["yearly_percent"] = flt(yearly_total / 25 * 100, 2) if yearly_total else 0
+			cap = yearly_points_cap(sheet)
+			m["yearly_percent"] = flt(yearly_total / cap * 100, 2) if yearly_total and cap else 0
 
 	return {
 		"foundation_title": _("The ILM Foundation"),
@@ -374,7 +390,12 @@ def get_report_data(filters=None):
 		"achieved": flt(achieved, 2),
 		"percent": flt(percent, 2),
 		"months": months,
-		"sheets": [{"key": k, "label": v["excel_title"]} for k, v in SHEET_META.items()],
+		"sheets": [
+			{"key": "karachi", "label": region_label("karachi")},
+			{"key": "punjab", "label": region_label("punjab")},
+			{"key": "urban", "label": region_label("urban")},
+			{"key": "rural", "label": region_label("rural")},
+		],
 		"visit_total": visit_bd.get("total") or 0,
 		"visit_breakdown": visit_bd.get("breakdown") or [],
 		"footnotes": [
@@ -411,16 +432,7 @@ def _dates(filters):
 
 
 def _sheet_actuals(from_date, to_date, staff, tokens):
-	actuals = _count_actuals(from_date, to_date, staff, staff_tokens=tokens)
-	# Enrich with enrolment / volunteers / workshop participants from child tables
-	actuals["enrolment"] = _child_count(
-		"tabField Visit Enrolment Participant", from_date, to_date, tokens, staff
-	)
-	actuals["volunteers"] = _child_count(
-		"tabField Visit Volunteer", from_date, to_date, tokens, staff
-	)
-	actuals["workshop_registration"] = _workshop_participant_count(from_date, to_date, tokens, staff)
-	return actuals
+	return collect_actuals(from_date, to_date, staff, tokens)
 
 
 def _staff_clause(alias="fv"):
@@ -513,24 +525,7 @@ def _display(val):
 
 
 def _score_row(cfg, actual):
-	mode = cfg.get("mode") or "monthly"
-	actual = flt(actual)
-	monthly = None
-	yearly = None
-	if mode == "monthly":
-		pts = _num(cfg.get("score_points"))
-		monthly = actual * pts
-	elif mode == "monthly_fixed":
-		pts = _num(cfg.get("score_points"))
-		monthly = actual * pts
-	elif mode == "yearly":
-		points = _num(cfg.get("points"))
-		yearly_target = _num(cfg.get("yearly_target"))
-		if yearly_target:
-			yearly = (points / yearly_target) * actual
-		else:
-			yearly = 0
-	return monthly, yearly
+	return score_row(cfg, actual)
 
 
 def _num(v):
@@ -549,8 +544,9 @@ def _build_rows(sheet, actuals):
 	rows = []
 	monthly_total = 0.0
 	yearly_total = 0.0
-	for cfg in SHEET_ROWS[sheet]:
-		actual = flt(actuals.get(cfg["key"], 0))
+	for cfg in points_for(sheet):
+		key = cfg.get("activity_key")
+		actual = flt(actuals.get(key, 0))
 		monthly, yearly = _score_row(cfg, actual)
 		if monthly is not None:
 			monthly_total += monthly
@@ -558,43 +554,45 @@ def _build_rows(sheet, actuals):
 			yearly_total += yearly
 		rows.append(
 			{
-				"key": cfg["key"],
-				"label": cfg["label"],
-				"category": cfg["category"],
+				"key": key,
+				"label": cfg.get("activity_label") or key,
+				"category": cfg.get("category") or "",
 				"per_day_target": _display(cfg.get("per_day_target")),
-				"points": _display(cfg.get("points")),
-				"yearly_target": _display(cfg.get("yearly_target")),
+				"points": _display(cfg.get("points_display")),
+				"yearly_target": _display(cfg.get("yearly_target") or "-"),
 				"actual": actual,
 				"monthly_points": flt(monthly, 2) if monthly is not None else None,
 				"yearly_points": flt(yearly, 4) if yearly is not None else None,
-				"highlight": cfg.get("highlight"),
-				"mode": cfg.get("mode"),
+				"highlight": "yellow" if key == "volunteers" else None,
+				"mode": (cfg.get("score_mode") or "").lower(),
 			}
 		)
 	return rows, monthly_total, yearly_total
 
 
 def _period_score(from_date, to_date, staff, tokens, sheet, working_days):
-	meta = SHEET_META[sheet]
 	actuals = _sheet_actuals(from_date, to_date, staff, tokens)
 	_rows, monthly_total, yearly_total = _build_rows(sheet, actuals)
-	expected = working_days * meta["per_day_points"]
+	expected = working_days * per_day_points(sheet)
 	percent = (monthly_total / expected * 100) if expected else 0
+	cap = yearly_points_cap(sheet)
 	return {
 		"score": flt(monthly_total, 2),
 		"percent": flt(percent, 2),
 		"yearly_score": flt(yearly_total, 2),
-		"yearly_percent": flt(yearly_total / 25 * 100, 2) if yearly_total else 0,
+		"yearly_percent": flt(yearly_total / cap * 100, 2) if yearly_total and cap else 0,
 	}
 
 
-def _fiscal_months(staff, tokens, sheet, fy_start, working_days):
+def _fiscal_months(staff, tokens, sheet, fy_start, working_days, filters=None, employee=None):
 	out = []
+	override = cint((filters or {}).get("working_days") or 0)
 	for month_num, short in FISCAL_MONTHS:
 		year = fy_start if month_num >= 7 else fy_start + 1
 		from_date = get_first_day(f"{year}-{month_num:02d}-01")
 		to_date = get_last_day(from_date)
-		score = _period_score(from_date, to_date, staff, tokens, sheet, working_days)
+		month_days = override or resolve_working_days({}, from_date, to_date, employee)
+		score = _period_score(from_date, to_date, staff, tokens, sheet, month_days or working_days)
 		out.append(
 			{
 				"month": month_num,

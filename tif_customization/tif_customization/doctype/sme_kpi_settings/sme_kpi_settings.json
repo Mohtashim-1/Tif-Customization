@@ -1,0 +1,131 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:40:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "policy_note",
+  "section_weights",
+  "activity_weight",
+  "outcome_weight",
+  "count_submitted_only",
+  "section_regions",
+  "regions",
+  "section_points",
+  "points",
+  "section_outcomes",
+  "outcomes",
+  "section_increments",
+  "increments"
+ ],
+ "fields": [
+  {
+   "fieldname": "policy_note",
+   "fieldtype": "Small Text",
+   "label": "How points are used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_weights",
+   "fieldtype": "Section Break",
+   "label": "Overall Score"
+  },
+  {
+   "default": "70",
+   "description": "Share of Overall %. Enter 70 for 70%.",
+   "fieldname": "activity_weight",
+   "fieldtype": "Percent",
+   "label": "Activity Weight"
+  },
+  {
+   "default": "30",
+   "description": "Share of Overall %. Enter 30 for 30%.",
+   "fieldname": "outcome_weight",
+   "fieldtype": "Percent",
+   "label": "Outcome Weight"
+  },
+  {
+   "default": "1",
+   "fieldname": "count_submitted_only",
+   "fieldtype": "Check",
+   "label": "Count submitted Field Visits only"
+  },
+  {
+   "fieldname": "section_regions",
+   "fieldtype": "Section Break",
+   "label": "Daily Target Points"
+  },
+  {
+   "fieldname": "regions",
+   "fieldtype": "Table",
+   "label": "Regions",
+   "options": "SME KPI Region"
+  },
+  {
+   "description": "Monthly rows add Actual × Score Points to monthly points. Yearly rows stay on the yearly column: (Points Shown ÷ Yearly Target) × Actual. None adds no points.",
+   "fieldname": "section_points",
+   "fieldtype": "Section Break",
+   "label": "Activity Points"
+  },
+  {
+   "fieldname": "points",
+   "fieldtype": "Table",
+   "label": "Points",
+   "options": "SME KPI Point"
+  },
+  {
+   "fieldname": "section_outcomes",
+   "fieldtype": "Section Break",
+   "label": "Yearly Outcome Minimums"
+  },
+  {
+   "fieldname": "outcomes",
+   "fieldtype": "Table",
+   "label": "Outcomes",
+   "options": "SME KPI Outcome"
+  },
+  {
+   "fieldname": "section_increments",
+   "fieldtype": "Section Break",
+   "label": "Increment Bands"
+  },
+  {
+   "fieldname": "increments",
+   "fieldtype": "Table",
+   "label": "Increments",
+   "options": "SME KPI Increment"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-17 12:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "SME KPI Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

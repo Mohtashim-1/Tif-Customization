@@ -288,7 +288,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			label: __("Working Days"),
 			fieldtype: "Int",
 			fieldname: "working_days",
-			description: __("Leave blank to use weekdays in range"),
+			description: __("Leave blank to use working days in the selected dates"),
 		});
 		this.region = this.make_filter({
 			label: __("Fallback Region"),

@@ -11,12 +11,19 @@ from tif_customization.tif_customization.api.field_visit_drilldown import (
 from tif_customization.tif_customization.field_visit_permissions import staff_match_sql, visit_day_sql
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
 	FISCAL_MONTHS,
-	INCREMENT_SCALE,
 	KPI_ACTIVITIES,
 	REGION_KEYS,
 	REGION_LABELS,
-	REGION_SUMMARY,
-	WORKING_DAYS_DEFAULT,
+)
+from tif_customization.tif_customization.sme_kpi_policy import (
+	collect_actuals,
+	increment_scale,
+	per_day_points,
+	points_for,
+	region_label,
+	resolve_working_days,
+	score_actuals,
+	score_row,
 )
 
 
@@ -26,7 +33,6 @@ def get_report_data(filters=None):
 	if not frappe.has_permission("Field Visit", "read"):
 		frappe.throw(_("You are not permitted to view Field Visit data."))
 
-	working_days = cint(filters.get("working_days") or WORKING_DAYS_DEFAULT)
 	from_date, to_date = _resolve_date_range(filters)
 	fiscal_year_start = cint(
 		filters.get("fiscal_year_start") or _fiscal_year_start(to_date.year, to_date.month)
@@ -42,13 +48,19 @@ def get_report_data(filters=None):
 
 	# Expand staff match tokens (name + user email) for Field Visit ownership
 	staff_tokens = _staff_match_tokens(staff, officer_meta)
+	employee = None
+	if officer_meta and officer_meta.get("officer"):
+		employee = frappe.db.get_value("Field Officer", officer_meta.get("officer"), "employee")
+	working_days = resolve_working_days(filters, from_date, to_date, employee)
 
-	actuals = _count_actuals(from_date, to_date, staff, staff_tokens=staff_tokens)
+	actuals = collect_actuals(from_date, to_date, staff, staff_tokens)
 	activity_rows = _build_activity_rows(actuals, working_days)
 	region_totals = _build_region_totals(activity_rows, working_days)
 
 	fiscal_by_region = {
-		rk: _build_fiscal_month_scores(staff, fiscal_year_start, rk, working_days, staff_tokens=staff_tokens)
+		rk: _build_fiscal_month_scores(
+			staff, fiscal_year_start, rk, working_days, staff_tokens=staff_tokens, filters=filters, employee=employee
+		)
 		for rk in REGION_KEYS
 	}
 
@@ -62,16 +74,16 @@ def get_report_data(filters=None):
 		"regions": [
 			{
 				"key": rk,
-				"label": REGION_LABELS[rk],
+				"label": region_label(rk) or REGION_LABELS[rk],
 				"theme": "blue" if rk in ("punjab", "urban") else "tan",
 			}
 			for rk in REGION_KEYS
 		],
 		"focus_region": region,
-		"focus_region_label": REGION_LABELS.get(region, region),
+		"focus_region_label": region_label(region) or REGION_LABELS.get(region, region),
 		"officer": officer_meta,
 		"per_day_points_row": {
-			rk: REGION_SUMMARY[rk]["per_day_target_points"] for rk in REGION_KEYS
+			rk: per_day_points(rk) for rk in REGION_KEYS
 		},
 		"activity_rows": activity_rows,
 		"summary_rows": [
@@ -81,7 +93,7 @@ def get_report_data(filters=None):
 			},
 			{
 				"label": _("Per day Target Points"),
-				"values": {rk: REGION_SUMMARY[rk]["per_day_target_points"] for rk in REGION_KEYS},
+				"values": {rk: per_day_points(rk) for rk in REGION_KEYS},
 			},
 			{
 				"label": _("Total Expected Targets Points Monthly ***"),
@@ -108,7 +120,7 @@ def get_report_data(filters=None):
 		"fiscal_year_label": f"{fiscal_year_start}-{str(fiscal_year_start + 1)[-2:]}",
 		"working_days": working_days,
 		"fiscal_by_region": fiscal_by_region,
-		"increment_scale": INCREMENT_SCALE,
+		"increment_scale": increment_scale(),
 		"increment_tier": _increment_tier(focus_percent),
 		"visit_total": visit_bd.get("total") or 0,
 		"visit_breakdown": visit_bd.get("breakdown") or [],
@@ -168,7 +180,7 @@ def _build_activity_rows(actuals, working_days):
 			"regions": {
 				rk: {
 					"per_day_target": None,
-					"points": REGION_SUMMARY[rk]["per_day_target_points"],
+					"points": per_day_points(rk),
 					"yearly": None,
 					"actual": None,
 					"achieved_points": None,
@@ -178,26 +190,36 @@ def _build_activity_rows(actuals, working_days):
 		}
 	]
 
-	for activity in KPI_ACTIVITIES:
+	keys = []
+	for rk in REGION_KEYS:
+		for cfg in points_for(rk):
+			if cfg["activity_key"] not in keys:
+				keys.append(cfg["activity_key"])
+
+	for key in keys:
 		regions = {}
+		label = key
+		category = ""
 		for rk in REGION_KEYS:
-			cfg = (activity.get("targets") or {}).get(rk) or {}
-			per_day_target = _display_value(cfg.get("per_day_target"))
-			points = _display_value(cfg.get("points"))
-			scoring_points = _points_for_scoring(cfg)
-			actual = flt(actuals.get(activity["metric"], 0))
+			cfg = next((row for row in points_for(rk) if row["activity_key"] == key), None) or {}
+			label = cfg.get("activity_label") or label
+			category = cfg.get("category") or category
+			actual = flt(actuals.get(key, 0))
+			monthly, _yearly = (None, None)
+			if cfg:
+				monthly, _yearly = score_row(cfg, actual)
 			regions[rk] = {
-				"per_day_target": per_day_target,
-				"points": points,
-				"yearly": cfg.get("yearly"),
+				"per_day_target": _display_value(cfg.get("per_day_target")),
+				"points": _display_value(cfg.get("points_display")),
+				"yearly": cfg.get("yearly_target") or None,
 				"actual": actual,
-				"achieved_points": actual * scoring_points,
+				"achieved_points": flt(monthly or 0),
 			}
 		rows.append(
 			{
-				"key": activity["key"],
-				"label": activity["label"],
-				"category": activity["category"],
+				"key": key,
+				"label": label,
+				"category": category,
 				"is_header": False,
 				"regions": regions,
 			}
@@ -213,7 +235,7 @@ def _build_region_totals(activity_rows, working_days):
 			if row.get("is_header"):
 				continue
 			achieved += flt((row.get("regions") or {}).get(rk, {}).get("achieved_points"))
-		expected = working_days * REGION_SUMMARY[rk]["per_day_target_points"]
+		expected = working_days * per_day_points(rk)
 		totals[rk] = {
 			"expected": flt(expected),
 			"achieved": flt(achieved),
@@ -559,21 +581,20 @@ def _scalar_count(query, params):
 	return cint(frappe.db.sql(query, params)[0][0] or 0)
 
 
-def _build_fiscal_month_scores(staff, fiscal_year_start, region, working_days, staff_tokens=None):
-	region_summary = REGION_SUMMARY.get(region, REGION_SUMMARY["karachi"])
-	expected = working_days * region_summary["per_day_target_points"]
+def _build_fiscal_month_scores(
+	staff, fiscal_year_start, region, working_days, staff_tokens=None, filters=None, employee=None
+):
 	results = []
+	override = cint((filters or {}).get("working_days") or 0)
 
 	for month_num, short_label in FISCAL_MONTHS:
 		year = fiscal_year_start if month_num >= 7 else fiscal_year_start + 1
 		from_date = get_first_day(f"{year}-{month_num:02d}-01")
 		to_date = get_last_day(from_date)
-		actuals = _count_actuals(from_date, to_date, staff, staff_tokens=staff_tokens)
-		score = 0.0
-		for activity in KPI_ACTIVITIES:
-			target_cfg = (activity.get("targets") or {}).get(region) or {}
-			points = _points_for_scoring(target_cfg)
-			score += flt(actuals.get(activity["metric"], 0)) * points
+		month_days = override or resolve_working_days({}, from_date, to_date, employee) or working_days
+		actuals = collect_actuals(from_date, to_date, staff, staff_tokens)
+		score, _yearly, _lines = score_actuals(region, actuals)
+		expected = month_days * per_day_points(region)
 		pct = (score / expected * 100) if expected else 0
 		results.append(
 			{
@@ -589,13 +610,14 @@ def _build_fiscal_month_scores(staff, fiscal_year_start, region, working_days, s
 
 
 def _increment_tier(percent):
-	for row in INCREMENT_SCALE:
+	for row in increment_scale():
 		max_p = row.get("max_percent")
 		if max_p is None:
 			return row
 		if percent < max_p:
 			return row
-	return INCREMENT_SCALE[-1]
+	scale = increment_scale()
+	return scale[-1] if scale else {"label": "", "increment": ""}
 
 
 def _display_value(value):

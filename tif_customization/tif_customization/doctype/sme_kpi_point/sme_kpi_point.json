@@ -1,0 +1,96 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "region",
+  "activity_key",
+  "activity_label",
+  "category",
+  "score_mode",
+  "per_day_target",
+  "points_display",
+  "score_points",
+  "yearly_target"
+ ],
+ "fields": [
+  {
+   "columns": 1,
+   "fieldname": "region",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Region",
+   "options": "karachi\npunjab\nurban\nrural",
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "activity_key",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Activity",
+   "options": "visits\nhalf_day_workshop\nfull_day_session\nmeeting_ulama\nteachers_training_meeting\nheadoffice_visit\nacademic_task\nother_official\nenrolment\nco_curricular\nnew_school_registration\nworkshop_registration\nvolunteers\nmodel_school_a\nmodel_school_b",
+   "reqd": 1
+  },
+  {
+   "fieldname": "activity_label",
+   "fieldtype": "Data",
+   "label": "Activity Label"
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Core Responsibility\nSecondary Responsibility"
+  },
+  {
+   "columns": 1,
+   "fieldname": "score_mode",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Score Mode",
+   "options": "Monthly\nYearly\nNone",
+   "reqd": 1
+  },
+  {
+   "fieldname": "per_day_target",
+   "fieldtype": "Data",
+   "label": "Per Day Target"
+  },
+  {
+   "columns": 1,
+   "fieldname": "points_display",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Points Shown"
+  },
+  {
+   "columns": 1,
+   "description": "Number used in the calculation. For a range such as 2-6, enter the points one activity should earn.",
+   "fieldname": "score_points",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Score Points"
+  },
+  {
+   "columns": 1,
+   "fieldname": "yearly_target",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Yearly Target"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-17 12:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "SME KPI Point",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -244,7 +244,10 @@ doc_events = {
     },
 }
 
-after_migrate = ["tif_customization.tif_customization.pf.setup.run_pf_setup_on_migrate"]
+after_migrate = [
+	"tif_customization.tif_customization.pf.setup.run_pf_setup_on_migrate",
+	"tif_customization.tif_customization.sme_kpi_policy.ensure_settings",
+]
 
 # Scheduled Tasks
 # ---------------

@@ -1,0 +1,47 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "region",
+  "label",
+  "per_day_points"
+ ],
+ "fields": [
+  {
+   "fieldname": "region",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Region",
+   "options": "karachi\npunjab\nurban\nrural",
+   "reqd": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Label",
+   "reqd": 1
+  },
+  {
+   "fieldname": "per_day_points",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Daily Target Points",
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-17 12:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "SME KPI Region",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

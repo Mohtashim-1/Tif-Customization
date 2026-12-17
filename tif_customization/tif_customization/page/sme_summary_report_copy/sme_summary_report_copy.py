@@ -28,21 +28,25 @@ from tif_customization.tif_customization.field_visit_travel_cost import (
 	resolve_per_km_fuel,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
-	KPI_ACTIVITIES,
 	REGION_KEYS,
 	REGION_LABELS,
-	REGION_SUMMARY,
 )
 from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import (
 	ONBOARDED_SCHOOL_SQL,
-	OUTCOME_TARGETS,
 	_distinct_schools,
 	_enriched_actuals,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
 	_count_actuals,
 	_fiscal_year_start,
-	_points_for_scoring,
+)
+from tif_customization.tif_customization.sme_kpi_policy import (
+	collect_actuals,
+	outcome_targets,
+	per_day_points,
+	region_label,
+	resolve_working_days,
+	score_actuals,
 )
 
 SME_DESIGNATION = "School Marketing Executive"
@@ -103,17 +107,30 @@ DISTINCT_VISIT_CARD_METRICS = (
 	"other_official",
 )
 
-OUTCOME_COLUMNS = tuple(
-	{
-		"key": f"outcome_{cfg['key']}",
-		"label": cfg["label"],
-		"short_label": cfg.get("short_label") or cfg["label"],
-		"metric": cfg["metric"],
-		"yearly_min": cfg["target"],
-	}
-	for cfg in OUTCOME_TARGETS
+OUTCOME_METRIC_KEYS = (
+	"enrolment",
+	"quiz",
+	"co_curricular",
+	"new_schools",
+	"workshop_registration",
+	"volunteers",
+	"model_school_a",
+	"model_school_b",
 )
-OUTCOME_KEYS = tuple(c["key"] for c in OUTCOME_COLUMNS) + ("outcome_pct",)
+OUTCOME_KEYS = tuple(f"outcome_{key}" for key in OUTCOME_METRIC_KEYS) + ("outcome_pct",)
+
+
+def _outcome_columns():
+	return tuple(
+		{
+			"key": f"outcome_{cfg['key']}",
+			"label": cfg["label"],
+			"short_label": cfg.get("short_label") or cfg["label"],
+			"metric": cfg["metric"],
+			"yearly_min": cfg["target"],
+		}
+		for cfg in outcome_targets("karachi")
+	)
 
 
 def _summary_outcome_columns():
@@ -150,7 +167,7 @@ def _summary_outcome_columns():
 	}
 	out = []
 	seen = set()
-	for col in OUTCOME_COLUMNS:
+	for col in _outcome_columns():
 		if col.get("metric") in ("model_school_a", "model_school_b"):
 			continue
 		item = dict(col)
@@ -410,7 +427,7 @@ def get_report_data(filters=None):
 
 def _get_report_data(filters):
 	from_date, to_date = _resolve_dates(filters)
-	working_days = cint(filters.get("working_days") or 0) or _weekday_count(from_date, to_date)
+	working_days = resolve_working_days(filters, from_date, to_date)
 	region = (filters.get("region") or "karachi").strip().lower()
 	if region not in REGION_KEYS:
 		region = "karachi"
@@ -519,7 +536,7 @@ def _get_report_data(filters):
 		ytd_from = from_date
 
 	expected_points_by_region = {
-		rk: working_days * REGION_SUMMARY[rk]["per_day_target_points"] for rk in REGION_KEYS
+		rk: working_days * per_day_points(rk) for rk in REGION_KEYS
 	}
 	default_expected = expected_points_by_region.get(region) or expected_points_by_region["karachi"]
 	rows = []
@@ -556,14 +573,17 @@ def _get_report_data(filters):
 		# Category New on a Marketing visit is in both cards. Count that visit once here.
 		grand_total = followup + new + marketing + meetings + me - marketing_new
 		expense_amt = flt(expenses.get(key) or 0)
-		difference = visited_days - working_days
+		staff_working_days = working_days
+		if not cint(filters.get("working_days") or 0):
+			staff_working_days = resolve_working_days({}, from_date, to_date, staff.get("employee")) or working_days
+		difference = visited_days - staff_working_days
 
 		staff_region = _staff_region(staff) or region
-		staff_expected = expected_points_by_region.get(staff_region) or default_expected
+		per_day = per_day_points(staff_region)
+		staff_expected = staff_working_days * per_day
 		earned_points, score_pct, actuals = _compute_score(
 			staff, from_date, to_date, staff_region, staff_expected, stats
 		)
-		per_day = REGION_SUMMARY.get(staff_region, REGION_SUMMARY["karachi"])["per_day_target_points"]
 		breakdown = _points_breakdown(actuals, staff_region)
 
 		row = {
@@ -571,7 +591,7 @@ def _get_report_data(filters):
 			"employee_name": staff.get("employee_name"),
 			"division": staff.get("division") or "",
 			"region": staff_region,
-			"region_label": REGION_LABELS.get(staff_region, staff_region),
+			"region_label": region_label(staff_region) or REGION_LABELS.get(staff_region, staff_region),
 			"province": fo_province,
 			"city": fo_city,
 			"area": area,
@@ -603,7 +623,7 @@ def _get_report_data(filters):
 			"score": score_pct,
 			"score_points": flt(earned_points, 2),
 			"score_pct": flt(score_pct, 2),
-			"working_days": working_days,
+			"working_days": staff_working_days,
 			"per_day_points": per_day,
 			"points_breakdown": breakdown,
 		}
@@ -615,7 +635,7 @@ def _get_report_data(filters):
 				row["workshop_arranged"] = cint(stats.get("workshop_arranged") or 0)
 			else:
 				row[col["key"]] = cint(actuals.get(col["key"]) or 0)
-		row.update(_outcome_row_fields(staff, ytd_from, to_date))
+		row.update(_outcome_row_fields(staff, ytd_from, to_date, staff_region))
 		# Visit From→To new active registered schools (services running).
 		period_tokens = list(
 			{
@@ -715,7 +735,7 @@ def _get_report_data(filters):
 	period_filter_outcome = _report_outcome_fy_totals(staff_rows, from_date, to_date)
 	period_new_schools = cint((period_filter_outcome.get("new_schools") or {}).get("actual") or 0)
 	# Table footer is 1 July (current fiscal year) through the selected Visit To date.
-	for cfg in OUTCOME_TARGETS:
+	for cfg in outcome_targets("karachi"):
 		okey = f"outcome_{cfg['key']}"
 		if cfg["key"] in period_outcome:
 			totals_out[okey] = period_outcome[cfg["key"]]["actual"]
@@ -840,13 +860,13 @@ def _get_report_data(filters):
 		"supervisors": supervisors,
 		"supervisor_stats": supervisor_stats,
 		"region": region,
-		"region_label": REGION_LABELS.get(region, region),
+		"region_label": region_label(region) or REGION_LABELS.get(region, region),
 		"expected_points": flt(default_expected, 2),
 		"points_guide": [
 			{
 				"key": rk,
-				"label": REGION_LABELS[rk],
-				"per_day": REGION_SUMMARY[rk]["per_day_target_points"],
+				"label": region_label(rk) or REGION_LABELS[rk],
+				"per_day": per_day_points(rk),
 			}
 			for rk in REGION_KEYS
 		],
@@ -995,7 +1015,7 @@ def _report_outcome_fy_totals(staff_rows, ytd_from, to_date):
 		else {}
 	)
 	out = {}
-	for cfg in OUTCOME_TARGETS:
+	for cfg in outcome_targets("karachi"):
 		key = cfg["key"]
 		actual = flt(actuals.get(key, 0))
 		out[key] = {
@@ -1038,7 +1058,7 @@ def _report_outcome_fy_totals(staff_rows, ytd_from, to_date):
 	return out
 
 
-def _outcome_row_fields(staff, ytd_from, to_date):
+def _outcome_row_fields(staff, ytd_from, to_date, region="karachi"):
 	staff_token = (staff.get("user_id") or staff.get("employee_name") or staff.get("employee") or "").strip()
 	tokens = set(staff.get("match_values") or [])
 	if staff_token:
@@ -1053,14 +1073,15 @@ def _outcome_row_fields(staff, ytd_from, to_date):
 	)
 	fields = {}
 	pcts = []
-	for cfg in OUTCOME_TARGETS:
+	for cfg in outcome_targets(region or "karachi"):
 		key = cfg["key"]
 		actual = flt(ytd.get(key, 0))
 		target = flt(cfg["target"])
 		pct = min(100.0, actual / target * 100) if target else 0.0
 		fields[f"outcome_{key}"] = flt(actual, 2) if key == "workshop_registration" else cint(actual)
 		fields[f"outcome_{key}_pct"] = flt(pct, 2)
-		pcts.append(pct)
+		if target:
+			pcts.append(pct)
 	fields["outcome_model_school_c"] = cint(ytd.get("model_school_c") or 0)
 	fields["outcome_model_school_0"] = cint(ytd.get("model_school_0") or 0)
 	# Online workshop participants (training_mode Online) — same source as KPI card.
@@ -1927,56 +1948,21 @@ def _load_expenses(from_date, to_date, staff_rows):
 
 
 def _compute_score(staff, from_date, to_date, region, expected_points, stats):
-	"""KPI achievement % for the period.
-
-	Uses Target Base point weights, but workshop_registration scores by number of
-	training sessions (not sum of participants) so one large session cannot inflate
-	Score to thousands of points / >1000%.
-	"""
+	"""Monthly KPI points for the period, using SME KPI Settings."""
 	staff_token = staff.get("user_id") or staff.get("employee_name") or staff.get("employee") or ""
 	tokens = set(staff.get("match_values") or [])
-	# One expand is enough: user_id/name lookup adds email + dotted name variants.
 	tokens.update(expand_staff_tokens(staff_token))
 	if not staff_token and tokens:
 		staff_token = next(iter(tokens))
-	actuals = (
-		_count_actuals(
-			from_date, to_date, staff_token, staff_tokens=list(tokens), submitted_only=True
-		)
-		if staff_token
-		else {}
-	)
-
-	# Correct workshop_registration: count sessions attributed to this SME, not heads
-	actuals["workshop_registration"] = cint((stats or {}).get("trainings") or 0)
-
-	score = 0.0
-	for activity in KPI_ACTIVITIES:
-		cfg = (activity.get("targets") or {}).get(region) or {}
-		points = _points_for_scoring(cfg)
-		score += flt(actuals.get(activity["metric"], 0)) * points
-
+	actuals = collect_actuals(from_date, to_date, staff_token, list(tokens)) if staff_token else {}
+	score, _yearly, _lines = score_actuals(region, actuals)
 	pct = (score / expected_points * 100) if expected_points else 0
 	return flt(score, 2), flt(pct, 2), actuals
 
 
 def _points_breakdown(actuals, region):
-	"""One line per Target Base KPI: actual × region points = earned."""
-	lines = []
-	for activity in KPI_ACTIVITIES:
-		cfg = (activity.get("targets") or {}).get(region) or {}
-		points = _points_for_scoring(cfg)
-		actual = flt(actuals.get(activity["metric"], 0))
-		lines.append(
-			{
-				"key": activity["key"],
-				"label": activity["label"],
-				"metric": activity["metric"],
-				"actual": flt(actual, 2),
-				"points": flt(points, 2),
-				"earned": flt(actual * points, 2),
-			}
-		)
+	"""Monthly rows earn actual × score points. Yearly rows stay out of the monthly score."""
+	_score, _yearly, lines = score_actuals(region, actuals or {})
 	return lines
 
 

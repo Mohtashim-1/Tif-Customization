@@ -173,11 +173,10 @@ class SmesTargetBasePage {
 				reqd: 1,
 			}),
 			working_days: this.make_filter({
-				label: __("Working Days (for target points)"),
+				label: __("Working Days (auto if blank)"),
 				fieldname: "working_days",
 				fieldtype: "Int",
-				default: 21,
-				reqd: 1,
+				default: "",
 			}),
 		};
 
@@ -228,7 +227,7 @@ class SmesTargetBasePage {
 			region: (this.filters.region.get_value() || "").trim(),
 			from_date,
 			to_date,
-			working_days: cint(this.filters.working_days.get_value()) || 21,
+			working_days: cint(this.filters.working_days.get_value()) || "",
 		};
 	}
 
@@ -241,7 +240,7 @@ class SmesTargetBasePage {
 			this.filters.region.set_value("");
 			this.filters.from_date.set_value(frappe.datetime.month_start(today));
 			this.filters.to_date.set_value(today);
-			this.filters.working_days.set_value(21);
+			this.filters.working_days.set_value("");
 			this.show_placeholder();
 		});
 		this.body.on("click", "[data-visit-metric]", (e) => {

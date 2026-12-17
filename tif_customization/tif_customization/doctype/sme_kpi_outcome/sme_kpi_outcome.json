@@ -1,0 +1,55 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "region",
+  "metric",
+  "label",
+  "yearly_min"
+ ],
+ "fields": [
+  {
+   "fieldname": "region",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Region",
+   "options": "karachi\npunjab\nurban\nrural",
+   "reqd": 1
+  },
+  {
+   "fieldname": "metric",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Outcome",
+   "options": "enrolment\nquiz\nco_curricular\nnew_schools\nworkshop_registration\nvolunteers\nmodel_school_a\nmodel_school_b",
+   "reqd": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Label"
+  },
+  {
+   "description": "Leave 0 to skip this outcome for the region.",
+   "fieldname": "yearly_min",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Yearly Minimum"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-17 12:40:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "SME KPI Outcome",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
