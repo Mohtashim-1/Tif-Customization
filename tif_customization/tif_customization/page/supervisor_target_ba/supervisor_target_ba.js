@@ -20,42 +20,36 @@ class SupervisorTargetBasePage {
 		this.body = $(`
 			<div class="stb-root">
 				<style>
-					.stb-root{padding:12px 12px 28px;max-width:1180px;margin:0 auto}
+					.stb-root{padding:12px 12px 28px;max-width:1280px;margin:0 auto}
 					.stb-filters{background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin-bottom:14px}
-					.stb-note{font-size:12px;color:#64748b;margin:0 0 12px;line-height:1.45}
-					.stb-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0 0 14px}
-					.stb-kpi{border:1px solid #e5e7eb;border-top:4px solid #64748b;border-radius:10px;background:#fff;padding:12px 14px}
-					.stb-kpi__label{color:#64748b;font-size:11px;margin-bottom:6px}
-					.stb-kpi__value{color:#0f172a;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
-					.stb-kpi__hint{margin-top:6px;font-size:10px;color:#94a3b8}
-					.stb-kpi--overall{border-top-color:#0f766e}
-					.stb-kpi--activity{border-top-color:#2563eb}
-					.stb-kpi--outcome{border-top-color:#ca8a04}
-					.stb-kpi--days{border-top-color:#7c3aed}
-					.stb-table-wrap{overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:14px}
-					.stb-table{border-collapse:collapse;width:100%;font-size:12px}
-					.stb-table th,.stb-table td{border:1px solid #e5e7eb;padding:6px 8px;vertical-align:middle;text-align:center}
+					.stb-note{font-size:12px;color:#64748b;margin:8px 0 12px;line-height:1.45}
+					.stb-table-wrap{overflow:auto;margin-bottom:14px}
+					.stb-table{border-collapse:collapse;width:100%;font-size:12px;background:#fff}
+					.stb-table th,.stb-table td{border:1px solid #000;padding:5px 6px;vertical-align:middle;text-align:center}
 					.stb-table .left{text-align:left}
-					.stb-table thead th{background:#f1f5f9;font-weight:700}
-					.stb-table .actual{background:#ecfdf5;font-weight:700}
-					.stb-table .sum{background:#0f766e;color:#fff;font-weight:800}
-					.stb-low{background:#fef2f2}
-					.stb-ok{background:#ecfdf5}
+					.stb-table thead th{background:#e8eef7;font-weight:700}
+					.stb-sheet-wrap{overflow:auto;margin-bottom:14px}
+					.stb-sheet{border-collapse:collapse;width:100%;min-width:980px;font-size:12px;font-family:Calibri,Arial,sans-serif;background:#fff}
+					.stb-sheet th,.stb-sheet td{border:1px solid #000;padding:5px 6px;vertical-align:middle;text-align:center}
+					.stb-sheet .left{text-align:left}
+					.stb-sheet .hdr-title{background:#b4c6e7;font-weight:700;font-size:16px;padding:8px}
+					.stb-sheet .hdr-sub{background:#b4c6e7;font-weight:700;font-size:14px}
+					.stb-sheet .col-hdr{background:#e8eef7;font-weight:700;font-size:11px}
+					.stb-sheet .actual{background:#ecfdf5;font-weight:700}
+					.stb-sheet .sum td{font-weight:700;background:#f5f5f5}
 					.stb-green{background:#c6efce;font-weight:700}
 					.stb-tier{background:#00b050;color:#fff;font-weight:800}
 					.stb-bottom{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin:0 0 14px}
-					.stb-reward{border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fff;margin-bottom:8px;font-size:12px}
-					.stb-reward strong{display:block;margin-bottom:4px}
-					.stb-title{font-size:16px;font-weight:700;margin:4px 0 10px}
+					.stb-title{font-size:14px;font-weight:700;margin:4px 0 8px}
 					.stb-meta{font-size:12px;color:#64748b;margin:0 0 12px}
-					.stb-sign{display:none;margin-top:18px;font-size:12px}
+					.stb-sign{width:100%;margin-top:8px;font-size:12px;border-collapse:collapse}
 					.stb-sign td{padding:8px 10px}
-					.stb-sign .lbl{font-weight:700;width:200px}
-					.stb-sign .box{border:1px solid #000;width:320px;height:30px}
+					.stb-sign .lbl{font-weight:700;width:220px;text-align:left}
+					.stb-sign .box{border:1px solid #000;min-width:280px;height:32px;text-align:left}
+					.stb-footnote{font-size:11px;margin-top:12px}
 					@media (max-width:900px){.stb-bottom{grid-template-columns:1fr}}
 					@media print{
 						.page-head,.navbar,.stb-filters,.no-print{display:none!important}
-						.stb-sign{display:table}
 						body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 					}
 				</style>
@@ -226,137 +220,100 @@ class SupervisorTargetBasePage {
 		return new Set(["invitation", "enrolment_of_volunteers"]);
 	}
 
-	render_kpi_cards(data) {
-		const wd = data.working_days_info || {};
-		return `
-			<div class="stb-kpis">
-				<div class="stb-kpi stb-kpi--overall">
-					<div class="stb-kpi__label">${__("Overall")}</div>
-					<div class="stb-kpi__value">${this.fmt_pct(data.overall_pct)}</div>
-					<div class="stb-kpi__hint">70% ${__("activity")} + 30% ${__("outcome")}</div>
-				</div>
-				<div class="stb-kpi stb-kpi--activity">
-					<div class="stb-kpi__label">${__("Activity")}</div>
-					<div class="stb-kpi__value">${this.fmt_pct(data.activity_pct)}</div>
-					<div class="stb-kpi__hint">
-						${this.fmt(data.activity_actual, 2)} / ${this.fmt(data.activity_target, 2)} ${__("pts")}
-					</div>
-				</div>
-				<div class="stb-kpi stb-kpi--outcome">
-					<div class="stb-kpi__label">${__("Outcome (YTD)")}</div>
-					<div class="stb-kpi__value">${this.fmt_pct(data.outcome_pct)}</div>
-					<div class="stb-kpi__hint">${__("Average of yearly compulsory mins")}</div>
-				</div>
-				<div class="stb-kpi stb-kpi--days">
-					<div class="stb-kpi__label">${__("Working days")}</div>
-					<div class="stb-kpi__value">${this.fmt(data.working_days)}</div>
-					<div class="stb-kpi__hint">
-						${__("Sun")} ${this.fmt(wd.sundays || 0)} · ${__("Holiday")} ${this.fmt(wd.gazetted || 0)} · ${__(
-							"Leave"
-						)} ${this.fmt(wd.leave_days || 0)}
-					</div>
-				</div>
-			</div>
-		`;
+	task_category(row) {
+		if (this.outcome_keys().has(row.key)) return __("Outcome");
+		if (this.activity_keys().has(row.key)) return __("Core Responsibility");
+		return __("Administrative");
 	}
 
-	render_activity_table(data) {
-		const keys = this.activity_keys();
+	dash(val) {
+		if (val === null || val === undefined || val === "") return "-";
+		return this.fmt(val, Number.isInteger(Number(val)) ? 0 : 2);
+	}
+
+	render_sheet(data) {
 		const rows = (data.rows || [])
-			.filter((r) => r.yearly && keys.has(r.key))
 			.map((r) => {
 				const y = r.yearly || {};
 				const m = r.monthly || {};
-				return `<tr class="${this.pct_cls(y.percent)}">
+				const scored = Boolean(r.yearly);
+				return `<tr>
 					<td class="left">${this.esc(r.particulars)}</td>
-					<td class="left">${this.esc(r.explanation)}</td>
-					<td>${this.fmt(y.target, 1)}</td>
-					<td class="actual">${this.fmt(y.actual)}</td>
-					<td>${this.fmt_pct(y.percent)}</td>
-					<td>${this.fmt(m.target, 1)}</td>
-					<td class="actual">${this.fmt(m.actual)}</td>
-					<td>${this.fmt_pct(m.percent)}</td>
+					<td class="left">${this.esc(this.task_category(r))}</td>
+					<td class="left">${this.esc(r.explanation || "-")}</td>
+					<td>${scored ? this.dash(m.target) : "-"}</td>
+					<td>${scored && y.actual != null ? `<span class="actual">${this.fmt(y.actual)}</span>` : "-"}</td>
+					<td>${scored ? this.dash(y.target) : "-"}</td>
+					<td>${scored ? this.fmt_pct(m.percent) : "-"}</td>
 				</tr>`;
 			})
 			.join("");
 
 		return `
-			<div class="stb-title">${__("Activity (period)")}</div>
-			<div class="stb-table-wrap">
-				<table class="stb-table">
-					<thead>
-						<tr>
-							<th class="left">${__("Particulars")}</th>
-							<th class="left">${__("Explanation")}</th>
-							<th>${__("Yearly target")}</th>
-							<th>${__("Yearly actual")}</th>
-							<th>${__("Yearly %")}</th>
-							<th>${__("Monthly target")}</th>
-							<th>${__("Monthly actual")}</th>
-							<th>${__("Monthly %")}</th>
-						</tr>
-					</thead>
-					<tbody>
-						${rows}
-						<tr>
-							<td class="left" colspan="7"><strong>${__("Total expected")} (${this.fmt(
-								data.working_days
-							)} × ${this.fmt(data.per_day_points, 2)})</strong></td>
-							<td class="sum">${this.fmt(data.activity_target, 2)}</td>
-						</tr>
-						<tr>
-							<td class="left" colspan="7"><strong>${__("Total achieved")}</strong></td>
-							<td class="sum">${this.fmt(data.activity_actual, 2)}</td>
-						</tr>
-					</tbody>
+			<div class="stb-sheet-wrap">
+				<table class="stb-sheet">
+					<tr><th colspan="7" class="hdr-title">${this.esc(data.foundation_title || __("The ILM Foundation"))}</th></tr>
+					<tr><th colspan="7" class="hdr-sub">${this.esc(data.sheet_title || __("Supervisors Target Base - KPIs"))}</th></tr>
+					<tr>
+						<th class="col-hdr left">${__("Particulars")}</th>
+						<th class="col-hdr left">${__("Task Category")}</th>
+						<th class="col-hdr">${__("Explanation")}</th>
+						<th class="col-hdr">${__("Monthly Target")}</th>
+						<th class="col-hdr">${__("Actual Activities")}</th>
+						<th class="col-hdr">${__("Yearly Compulsory Target")}</th>
+						<th class="col-hdr">${__("Percentage")}</th>
+					</tr>
+					<tr>
+						<td class="left">${__("Per Day Points to be achieved by each Supervisor")}</td>
+						<td>-</td>
+						<td>${this.fmt(data.per_day_points, 2)}</td>
+						<td>-</td>
+						<td class="actual">${this.fmt(data.activity_actual, 2)}</td>
+						<td>-</td>
+						<td class="stb-green">${this.fmt_pct(data.activity_pct)}</td>
+					</tr>
+					${rows}
+					<tr class="sum">
+						<td class="left">${__("No of Working Days")}</td>
+						<td colspan="5"></td>
+						<td>${this.fmt(data.working_days)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Per day Target Points")}</td>
+						<td colspan="5"></td>
+						<td>${this.fmt(data.per_day_points, 2)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Total Expected Targets Points Monthly ***")}</td>
+						<td colspan="5"></td>
+						<td>${this.fmt(data.activity_target, 2)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Total Achieve Points Monthly")}</td>
+						<td colspan="5"></td>
+						<td class="stb-green">${this.fmt(data.activity_actual, 2)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Percentage")}</td>
+						<td colspan="5"></td>
+						<td class="stb-green">${this.fmt_pct(data.activity_pct)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Outcome %")}</td>
+						<td colspan="5"></td>
+						<td>${this.fmt_pct(data.outcome_pct)}</td>
+					</tr>
+					<tr class="sum">
+						<td class="left">${__("Overall %")}</td>
+						<td colspan="5">${__("70% activity + 30% outcome")}</td>
+						<td class="stb-green">${this.fmt_pct(data.overall_pct)}</td>
+					</tr>
 				</table>
 			</div>
-		`;
-	}
-
-	render_outcome_table(data) {
-		const keys = this.outcome_keys();
-		const rows = (data.rows || [])
-			.filter((r) => r.yearly && keys.has(r.key))
-			.map((r) => {
-				const y = r.yearly || {};
-				return `<tr class="${this.pct_cls(y.percent)}">
-					<td class="left">${this.esc(r.particulars)}</td>
-					<td>${this.fmt(y.target, 1)}</td>
-					<td class="actual">${this.fmt(y.actual)}</td>
-					<td>${this.fmt_pct(Math.min(100, flt(y.percent)))}</td>
-				</tr>`;
-			})
-			.join("");
-
-		const other = (data.rows || [])
-			.filter((r) => !r.yearly)
-			.map(
-				(r) => `<tr>
-					<td class="left">${this.esc(r.particulars)}</td>
-					<td colspan="3" class="left" style="color:#64748b">${this.esc(r.explanation || __("As per need"))}</td>
-				</tr>`
-			)
-			.join("");
-
-		return `
-			<div class="stb-title">${__("Outcomes (YTD vs yearly mins)")}</div>
-			<div class="stb-table-wrap">
-				<table class="stb-table">
-					<thead>
-						<tr>
-							<th class="left">${__("Outcome")}</th>
-							<th>${__("Yearly min")}</th>
-							<th>${__("YTD actual")}</th>
-							<th>${__("% (capped 100)")}</th>
-						</tr>
-					</thead>
-					<tbody>
-						${rows || `<tr><td colspan="4" class="text-muted">${__("No outcome KPIs.")}</td></tr>`}
-						${other}
-					</tbody>
-				</table>
-			</div>
+			<p class="stb-note">
+				${__("*** Total expected targets points depends on total no of working days.")}
+				${__("Actual Activities are the yearly count from From Date to To Date. Percentage is the monthly achievement.")}
+			</p>
 		`;
 	}
 
@@ -404,34 +361,6 @@ class SupervisorTargetBasePage {
 
 	render_monthly_sections(data) {
 		return `
-			<div class="stb-title">${__("Monthly summary")} ***</div>
-			<div class="stb-table-wrap">
-				<table class="stb-table">
-					<tbody>
-						<tr>
-							<td class="left">${__("No of Working Days")}</td>
-							<td>${this.fmt(data.working_days)}</td>
-						</tr>
-						<tr>
-							<td class="left">${__("Per day Target Points")}</td>
-							<td>${this.fmt(data.per_day_points, 2)}</td>
-						</tr>
-						<tr>
-							<td class="left"><strong>${__("Total Expected Targets Points Monthly ***")}</strong></td>
-							<td><strong>${this.fmt(data.activity_target, 2)}</strong></td>
-						</tr>
-						<tr>
-							<td class="left"><strong>${__("Total Achieve Points Monthly")}</strong></td>
-							<td class="stb-green">${this.fmt(data.activity_actual, 2)}</td>
-						</tr>
-						<tr>
-							<td class="left"><strong>${__("Percentage")}</strong></td>
-							<td class="stb-green">${this.fmt_pct(data.activity_pct)}</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
-
 			<div class="stb-bottom">
 				<div>
 					<div class="stb-title">${__("Monthly performance")} (${this.esc(data.fiscal_year_label || "")})</div>
@@ -440,8 +369,8 @@ class SupervisorTargetBasePage {
 							<thead>
 								<tr>
 									<th class="left">${__("Month")}</th>
-									<th>${__("Monthly Point")}</th>
-									<th>${__("Monthly Percentage")}</th>
+									<th>${__("Monthly Score")}</th>
+									<th>${__("Percentage")}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -470,9 +399,7 @@ class SupervisorTargetBasePage {
 					<div class="stb-table-wrap">
 						${this.render_increment_table(data)}
 					</div>
-					<div class="stb-reward">
-						<strong>${this.esc(data.reward_note || "")}</strong>
-					</div>
+					<p class="stb-note"><strong>${this.esc(data.reward_note || "")}</strong></p>
 				</div>
 			</div>
 		`;
@@ -528,19 +455,17 @@ class SupervisorTargetBasePage {
 				&nbsp;|&nbsp; ${__("FY")}: <strong>${this.esc(data.fiscal_year_label || "")}</strong>
 				&nbsp;|&nbsp; ${__("Month")}: <strong>${this.esc(data.month_label || "")}</strong>
 			</p>
-			${this.render_kpi_cards(data)}
-			${this.render_activity_table(data)}
-			${this.render_outcome_table(data)}
+			${this.render_sheet(data)}
 			${this.render_monthly_sections(data)}
-			${this.render_field_staff(data)}
 			<table class="stb-sign">
-				<tr><td class="lbl">${__("Regional Staff Name")}</td><td class="box">${
+				<tr><td class="lbl">${__("Supervisor Name")}</td><td class="box">${
 					data.supervisor ? this.esc(data.supervisor_label || "") : ""
 				}</td></tr>
-				<tr><td class="lbl">${__("Staff Signature")}</td><td class="box"></td></tr>
+				<tr><td class="lbl">${__("Supervisor Signature")}</td><td class="box"></td></tr>
 				<tr><td class="lbl">${__("Line Manager Signature")}</td><td class="box"></td></tr>
 			</table>
-			<ul class="stb-note">${notes}</ul>
+			${this.render_field_staff(data)}
+			<ul class="stb-footnote">${notes}</ul>
 		`);
 	}
 }

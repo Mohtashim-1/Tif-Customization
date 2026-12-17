@@ -274,10 +274,11 @@ def get_report_data(filters=None):
 		"increment_scale": INCREMENT_SCALE,
 		"increment_tier": increment_tier,
 		"increment_achieved": (increment_tier or {}).get("increment") or "",
-		"reward_note": _("Highest % Achiever {0}-{1}: Cash Reward with Shield").format(
+		"reward_note": _("Highest % Achiever {0}-{1}     Cash Reward with Shield").format(
 			fy_start_year, fy_start_year + 1
 		),
 		"notes": [
+			_("Sheet layout follows Target Base - KPIs: yearly compulsory target, monthly points, Percentage, monthly performance, and increment."),
 			_("Yearly columns cover From Date to To Date; Monthly columns cover the month of To Date."),
 			_("Monthly Target = Yearly Target / 12. Excess / Remaining = Target - Achievements (negative means target exceeded)."),
 			_("Monthly summary points = sum of activity KPI counts (visits, workshops, meetings, SME visits/meetings)."),
