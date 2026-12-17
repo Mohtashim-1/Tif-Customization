@@ -43,6 +43,7 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	outcome_targets,
+	overall_percent,
 	per_day_points,
 	region_label,
 	resolve_working_days,
@@ -636,6 +637,10 @@ def _get_report_data(filters):
 			else:
 				row[col["key"]] = cint(actuals.get(col["key"]) or 0)
 		row.update(_outcome_row_fields(staff, ytd_from, to_date, staff_region))
+		row["activity_pct"] = flt(score_pct, 2)
+		row["overall_pct"] = flt(overall_percent(score_pct, row.get("outcome_pct")), 2)
+		row["percentage"] = row["overall_pct"]
+		row["score"] = row["overall_pct"]
 		# Visit From→To new active registered schools (services running).
 		period_tokens = list(
 			{
@@ -697,13 +702,16 @@ def _get_report_data(filters):
 		for k, v in totals.items()
 		if k not in ("score",)
 	}
-	# Footer % = overall earned ÷ expected (not a sum of percents)
-	totals_out["percentage"] = flt(
+	# Footer Activity % = earned ÷ expected. Overall % is the average officer Overall %.
+	totals_out["activity_pct"] = flt(
 		(totals.get("earned_points", 0) / totals.get("total_points", 0) * 100)
 		if totals.get("total_points")
 		else 0,
 		2,
 	)
+	overall_vals = [flt(r.get("overall_pct")) for r in rows]
+	totals_out["percentage"] = flt(sum(overall_vals) / len(overall_vals), 2) if overall_vals else 0
+	totals_out["overall_pct"] = totals_out["percentage"]
 	totals_out["score"] = totals_out["percentage"]
 	totals_out["points_breakdown"] = _sum_points_breakdown(rows)
 	totals_out["working_days"] = working_days
@@ -1278,7 +1286,7 @@ def _weekday_count(from_date, to_date):
 
 
 def _get_sme_staff(filters):
-	"""Active SMEs plus Active Field Officers (so all rostered officers appear)."""
+	"""Active SMEs plus every Active Field Officer, including those without an Active Employee."""
 	employee_filter = (filters.get("employee") or "").strip() or None
 	emp_fields = [
 		"name",
@@ -1295,35 +1303,52 @@ def _get_sme_staff(filters):
 		order_by="employee_name asc",
 	)
 	seen = {r.name for r in rows}
+	seen_users = {r.user_id for r in rows if r.user_id}
 
 	if frappe.db.exists("DocType", "Field Officer"):
-		for fo in frappe.get_all(
+		officers = frappe.get_all(
 			"Field Officer",
 			filters={"status": "Active"},
-			fields=["employee", "user", "name1"],
-		):
-			emp_name = fo.employee
-			if emp_name and emp_name in seen:
+			fields=["name", "employee", "user", "name1"],
+			order_by="name1 asc",
+		)
+		officers.sort(key=lambda fo: (0 if fo.employee else 1, fo.name1 or fo.name or ""))
+		for fo in officers:
+			if fo.user and fo.user in seen_users and not fo.employee:
 				continue
 			emp = None
-			if emp_name:
-				emp = frappe.db.get_value(
-					"Employee",
-					emp_name,
-					emp_fields,
-					as_dict=True,
-				)
+			if fo.employee:
+				emp = frappe.db.get_value("Employee", fo.employee, emp_fields, as_dict=True)
 			if not emp and fo.user:
-				emp = frappe.db.get_value(
-					"Employee",
-					{"user_id": fo.user},
-					emp_fields,
-					as_dict=True,
-				)
-			if not emp or emp.status != "Active" or emp.name in seen:
+				emp = frappe.db.get_value("Employee", {"user_id": fo.user}, emp_fields, as_dict=True)
+			if emp and emp.name in seen:
+				if emp.user_id:
+					seen_users.add(emp.user_id)
 				continue
-			rows.append(emp)
-			seen.add(emp.name)
+			if emp:
+				rows.append(emp)
+				seen.add(emp.name)
+				if emp.user_id:
+					seen_users.add(emp.user_id)
+				continue
+			if fo.user and fo.user in seen_users:
+				continue
+			key = fo.name
+			rows.append(
+				frappe._dict(
+					{
+						"name": key,
+						"employee_name": fo.name1 or fo.user or fo.name,
+						"user_id": fo.user,
+						"department": None,
+						"employment_type": "",
+						"status": "Active",
+					}
+				)
+			)
+			seen.add(key)
+			if fo.user:
+				seen_users.add(fo.user)
 
 	if not can_view_all_field_visits():
 		allowed = {e.get("name") for e in get_team_employee_rows(include_self=True)}
@@ -1366,10 +1391,15 @@ def _get_sme_staff(filters):
 	officer_map = _field_officer_map([r.name for r in rows], [r.user_id for r in rows if r.user_id])
 	for r in rows:
 		fo = officer_map.get(r.name) or officer_map.get(r.user_id) or {}
+		match_values = _staff_match_values(r, full_names.get(r.user_id))
+		if fo.get("name1"):
+			match_values.add(fo["name1"])
+			match_values.add(str(fo["name1"]).strip().lower())
+		employee = r.name if str(r.name or "").startswith("HR-EMP-") else (fo.get("employee") or None)
 		result.append(
 			{
 				"key": r.name,
-				"employee": r.name,
+				"employee": employee,
 				"employee_name": r.employee_name,
 				"user_id": r.user_id,
 				"department": r.department,
@@ -1378,7 +1408,7 @@ def _get_sme_staff(filters):
 				"fo_city": fo.get("city") or "",
 				"fo_area": fo.get("area") or "",
 				"fo_province": fo.get("province") or "",
-				"match_values": _staff_match_values(r, full_names.get(r.user_id)),
+				"match_values": match_values,
 			}
 		)
 	return result
@@ -1459,11 +1489,13 @@ def _field_officer_map(employees, user_ids):
 	)
 	emp_set = set(employees or [])
 	user_set = set(user_ids or [])
+	rows.sort(key=lambda r: (0 if r.employee else 1, r.name or ""))
 	for r in rows:
 		payload = {
 			"division": r.division,
 			"officer": r.name,
 			"name1": r.name1,
+			"employee": r.employee,
 			"city": _clean_location(r.get("city")),
 			"area": _clean_location(r.get("area")),
 			"province": _clean_location(r.get("province")),
@@ -1471,7 +1503,12 @@ def _field_officer_map(employees, user_ids):
 		if r.employee and r.employee in emp_set:
 			out[r.employee] = payload
 		if r.user and r.user in user_set:
+			prev = out.get(r.user)
+			if prev and prev.get("employee") and not r.employee:
+				continue
 			out[r.user] = payload
+		if r.name:
+			out[r.name] = payload
 	return out
 
 

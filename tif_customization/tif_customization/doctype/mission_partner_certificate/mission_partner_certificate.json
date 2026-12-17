@@ -14,6 +14,7 @@
  "field_order": [
   "school",
   "school_name",
+  "certificate_no",
   "certificate_date",
   "column_break_1",
   "issued_by",
@@ -37,6 +38,13 @@
    "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "certificate_no",
+   "fieldtype": "Data",
+   "label": "Certificate No",
+   "read_only": 1,
+   "unique": 1
   },
   {
    "fieldname": "certificate_date",

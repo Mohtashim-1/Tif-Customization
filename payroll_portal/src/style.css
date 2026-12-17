@@ -2049,3 +2049,11 @@ table.pp-table input.cell:focus {
 	font-size: 0.72em;
 	font-weight: 600;
 }
+
+/* Read-only column headers must be opaque, otherwise scrolled row values show through */
+.wb-table thead tr:first-child th.wb-ro-col {
+	background: #f1f3f6;
+}
+.wb-table thead tr.wb-filter-row th.wb-ro-col {
+	background: #e8edf3;
+}

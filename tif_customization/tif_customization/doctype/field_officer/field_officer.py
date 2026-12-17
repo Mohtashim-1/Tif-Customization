@@ -265,18 +265,77 @@ def sync_field_supervisors_from_hr_reports_to(dry_run: bool | int = True) -> dic
 	}
 
 
+def _officer_region_payload(officer_row):
+	officer_row = _canonical_officer(officer_row)
+	if not officer_row:
+		return {"region": None, "division": None, "officer": None}
+	return {
+		"region": division_to_region(officer_row.division),
+		"division": officer_row.division,
+		"officer": officer_row.name,
+		"user": officer_row.user,
+		"name": officer_row.name1,
+		"employee": officer_row.employee,
+	}
+
+
+def _canonical_officer(officer_row):
+	"""If two Field Officers share a user, score the record linked to the Employee."""
+	if not officer_row:
+		return None
+	if officer_row.get("employee") or not officer_row.get("user"):
+		return officer_row
+	linked = frappe.db.sql(
+		"""
+		SELECT name, division, user, employee, name1, status
+		FROM `tabField Officer`
+		WHERE status = 'Active'
+		  AND user = %s
+		  AND IFNULL(employee, '') != ''
+		ORDER BY name
+		LIMIT 1
+		""",
+		officer_row.get("user"),
+		as_dict=True,
+	)
+	return linked[0] if linked else officer_row
+
+
+def _officer_by_filters(filters):
+	rows = frappe.get_all(
+		"Field Officer",
+		filters=filters,
+		fields=["name", "division", "user", "employee", "name1", "status"],
+		order_by="name asc",
+	)
+	if not rows:
+		return None
+	rows.sort(key=lambda row: (0 if row.employee else 1, row.name or ""))
+	return rows[0]
+
+
 @frappe.whitelist()
 def get_officer_region(officer=None, user=None, employee=None, staff_name=None):
 	"""Resolve KPI region key for a Field Officer / user / staff name."""
-	filters = {}
 	if officer:
-		filters["name"] = officer
-	elif user:
-		filters["user"] = user
-	elif employee:
-		filters["employee"] = employee
-	elif staff_name:
-		# Match by display name or user id
+		return _officer_region_payload(_officer_by_filters({"name": officer}))
+	if employee:
+		return _officer_region_payload(_officer_by_filters({"employee": employee, "status": "Active"}))
+	if user:
+		return _officer_region_payload(_officer_by_filters({"user": user, "status": "Active"}))
+	if staff_name:
+		emp = frappe.db.get_value(
+			"Employee",
+			{"employee_name": staff_name},
+			["name", "user_id"],
+			as_dict=True,
+		)
+		if emp:
+			linked = _officer_by_filters({"employee": emp.name, "status": "Active"})
+			if not linked and emp.user_id:
+				linked = _officer_by_filters({"user": emp.user_id, "status": "Active"})
+			if linked:
+				return _officer_region_payload(linked)
 		row = frappe.db.sql(
 			"""
 			SELECT name, division, user, employee, name1, status
@@ -290,7 +349,9 @@ def get_officer_region(officer=None, user=None, employee=None, staff_name=None):
 				CASE
 					WHEN name = %(q)s OR name1 = %(q)s OR user = %(q)s THEN 0
 					ELSE 1
-				END
+				END,
+				CASE WHEN IFNULL(employee, '') = '' THEN 1 ELSE 0 END,
+				name
 			LIMIT 1
 			""",
 			{"q": staff_name, "like": f"%{staff_name}%"},
@@ -298,29 +359,5 @@ def get_officer_region(officer=None, user=None, employee=None, staff_name=None):
 		)
 		if not row:
 			return {"region": None, "division": None, "officer": None}
-		officer_row = row[0]
-		return {
-			"region": division_to_region(officer_row.division),
-			"division": officer_row.division,
-			"officer": officer_row.name,
-			"user": officer_row.user,
-			"name": officer_row.name1,
-		}
-	else:
-		return {"region": None, "division": None, "officer": None}
-
-	officer_row = frappe.db.get_value(
-		"Field Officer",
-		filters,
-		["name", "division", "user", "employee", "name1", "status"],
-		as_dict=True,
-	)
-	if not officer_row:
-		return {"region": None, "division": None, "officer": None}
-	return {
-		"region": division_to_region(officer_row.division),
-		"division": officer_row.division,
-		"officer": officer_row.name,
-		"user": officer_row.user,
-		"name": officer_row.name1,
-	}
+		return _officer_region_payload(row[0])
+	return {"region": None, "division": None, "officer": None}

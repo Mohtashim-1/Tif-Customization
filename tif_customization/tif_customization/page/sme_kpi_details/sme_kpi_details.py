@@ -663,7 +663,9 @@ def _working_days_info(from_date, to_date, employee=None, cutoff_today=True):
 
 def _officer_full(staff, officer_row=None):
 	if officer_row:
-		return _officer_from_row(officer_row)
+		from tif_customization.tif_customization.doctype.field_officer.field_officer import _canonical_officer
+
+		return _officer_from_row(_canonical_officer(officer_row) or officer_row)
 	meta = _resolve_field_officer(staff)
 	if not meta or not meta.get("officer"):
 		return meta

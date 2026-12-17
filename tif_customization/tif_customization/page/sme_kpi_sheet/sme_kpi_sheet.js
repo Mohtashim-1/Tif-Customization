@@ -426,9 +426,21 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 						<td colspan="3"></td>
 					</tr>
 					<tr>
-						<td class="summary-label" colspan="2"><strong>${__("Percentage")}</strong></td>
+						<td class="summary-label" colspan="2"><strong>${__("Activity %")}</strong></td>
 						<td colspan="2"></td>
-						<td class="pct">${this.fmt_pct(data.percent)}</td>
+						<td class="pct">${this.fmt_pct(data.activity_pct)}</td>
+						<td colspan="3"></td>
+					</tr>
+					<tr>
+						<td class="summary-label" colspan="2"><strong>${__("Outcome %")}</strong></td>
+						<td colspan="2"></td>
+						<td class="pct">${this.fmt_pct(data.outcome_pct)}</td>
+						<td colspan="3"></td>
+					</tr>
+					<tr>
+						<td class="summary-label" colspan="2"><strong>${__("Overall %")}</strong></td>
+						<td colspan="2"></td>
+						<td class="pct">${this.fmt_pct(data.overall_pct)}</td>
 						<td colspan="3"></td>
 					</tr>
 				</table>

@@ -61,8 +61,11 @@ def apply_project_activity(salary, amounts, earning_keys, activity):
 		contract_gross=activity["gross"], gross_pay=activity["gross"],
 		payment_days=0, payable_days=0, gross_source="otr_activity")
 	amounts = dict(amounts)
-	for key in (*earning_keys, "arrear_2", "leave_ded", "fuel_ded"):
-		amounts[key] = 0
+	# Arrears (e.g. visits from the previous cycle) are paid on top of activity pay.
+	keep = {"arrear", "arrear_2"}
+	for key in (*earning_keys, "leave_ded", "fuel_ded"):
+		if key not in keep:
+			amounts[key] = 0
 	return salary, amounts
 
 
@@ -118,7 +121,7 @@ def get_activity_pay(company, start_date, end_date, employee_ids):
 	for charge in frappe.get_all(
 		"OTR Activity Charge",
 		filters={"company": company, "effective_from": ["<=", end_date]},
-		fields=["activity_type", "effective_from", "rate", "name"],
+		fields=["activity_type", "effective_from", "rate", "name", "daily_limit_group", "max_per_day"],
 		order_by="effective_from asc",
 	):
 		rates[charge.activity_type].append(charge)
@@ -138,12 +141,18 @@ def get_activity_pay(company, start_date, end_date, employee_ids):
 		)
 	}
 	totals = defaultdict(Decimal)
+	paid_per_day = defaultdict(int)
+	visits = []
 	for visit in _submitted_visits(owners, rates, start_date, end_date):
-		employee = employees.get(owners[visit.owner])
 		activity_date = FieldVisit.get_visit_date(visit)
-		if not employee or not activity_date:
+		if activity_date:
+			visits.append((getdate(activity_date), visit.name, visit))
+	# Fixed order so the daily limit always pays the same activities.
+	visits.sort(key=lambda item: (item[0], item[1]))
+	for activity_date, _name, visit in visits:
+		employee = employees.get(owners[visit.owner])
+		if not employee:
 			continue
-		activity_date = getdate(activity_date)
 		if not (
 			max(start_date, employee.date_of_joining or start_date)
 			<= activity_date
@@ -157,6 +166,13 @@ def get_activity_pay(company, start_date, end_date, employee_ids):
 		rate = Decimal(str(charge.rate or 0))
 		if rate <= 0:
 			continue
+		limit = charge.max_per_day or 0
+		if limit > 0:
+			day_key = (employee.name, activity_date, (charge.daily_limit_group or visit.type).strip().lower())
+			if paid_per_day[day_key] >= limit:
+				result[employee.name]["over_daily_limit"] = result[employee.name].get("over_daily_limit", 0) + 1
+				continue
+			paid_per_day[day_key] += 1
 
 		result[employee.name]["activities"].append({
 			"visit": visit.name,

@@ -1,5 +1,4 @@
 const SC_API = "tif_customization.tif_customization.page.school_certificate.school_certificate";
-const SC_MAX_DOWNLOAD = 1500;
 
 frappe.pages["school-certificate"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
@@ -14,10 +13,8 @@ class SchoolCertificatePage {
 	constructor(page) {
 		this.page = page;
 		this.rows = [];
-		this.selected = new Set();
 		this.make_filters();
 		this.make_body();
-		this.page.set_primary_action(__("Download PDF"), () => this.download(), "download");
 		this.page.set_secondary_action(__("Refresh"), () => this.load());
 		this.load();
 	}
@@ -91,7 +88,6 @@ class SchoolCertificatePage {
 				<div class="sc-summary"></div>
 				<div class="sc-scroll"><table class="table table-hover table-sm mb-0">
 					<thead><tr>
-						<th style="width:32px"><input type="checkbox" class="sc-all" title="${__("Select all")}"></th>
 						<th>${__("Certificate No")}</th>
 						<th>${__("School")}</th>
 						<th>${__("Bucket")}</th>
@@ -106,18 +102,10 @@ class SchoolCertificatePage {
 			</div>
 		`).appendTo(this.page.main);
 
-		this.$body.on("change", ".sc-all", (e) => {
-			const on = e.target.checked;
-			this.rows.filter((r) => r.eligible).forEach((r) => (on ? this.selected.add(r.school) : this.selected.delete(r.school)));
-			this.render_rows();
-		});
-		this.$body.on("change", ".sc-row", (e) => {
-			const school = decodeURIComponent($(e.target).attr("data-school"));
-			e.target.checked ? this.selected.add(school) : this.selected.delete(school);
-			this.render_summary();
-		});
 		this.$body.on("click", ".sc-one", (e) => {
-			this.download([decodeURIComponent($(e.currentTarget).attr("data-school"))]);
+			const button = e.currentTarget;
+			const school = decodeURIComponent(button.dataset.school);
+			this.download(button, this.rows.find((row) => row.school === school));
 		});
 	}
 
@@ -148,8 +136,6 @@ class SchoolCertificatePage {
 				this.f.province.df.options = [""].concat(d.provinces || []);
 				this.f.province.refresh();
 				this.f.province.set_value(current || "");
-				const visible = new Set(this.rows.map((r) => r.school));
-				[...this.selected].forEach((s) => visible.has(s) || this.selected.delete(s));
 				this.render_rows();
 			},
 		});
@@ -164,11 +150,8 @@ class SchoolCertificatePage {
 				card(__("Model 0 (No Program)"), t.model_0 || 0) +
 				card(__("Total Schools"), t.total_schools || 0) +
 				card(__("Eligible (program running)"), t.total_eligible || 0) +
-				card(__("Showing"), this.rows.length) +
-				card(__("Selected"), this.selected.size)
+				card(__("Showing"), this.rows.length)
 		);
-		const eligible = this.rows.filter((r) => r.eligible);
-		this.$body.find(".sc-all").prop("checked", eligible.length > 0 && eligible.every((r) => this.selected.has(r.school)));
 	}
 
 	render_rows() {
@@ -180,8 +163,7 @@ class SchoolCertificatePage {
 					? r.running.map((p) => `<span class="sc-pill ${p.dept}">${esc(p.label)}</span>`).join("")
 					: `<span class="text-muted">${__("No program running")}</span>`;
 				return `<tr class="${r.eligible ? "" : "sc-off"}">
-					<td><input type="checkbox" class="sc-row" data-school="${key}" ${r.eligible ? "" : "disabled"} ${this.selected.has(r.school) ? "checked" : ""}></td>
-					<td style="white-space:nowrap">${r.certificate_no ? `<a href="/app/mission-partner-certificate/${encodeURIComponent(r.certificate_name || r.certificate_no)}" target="_blank">${esc(r.certificate_no)}</a>` : `<span class="text-muted">${__("Not issued")}</span>`}</td>
+					<td class="sc-number" style="white-space:nowrap">${esc(r.certificate_no || __("Not issued"))}</td>
 					<td>${
 						r.customer
 							? `<a href="/app/customer/${encodeURIComponent(r.customer)}" target="_blank">${esc(r.school_label)}</a>`
@@ -198,58 +180,41 @@ class SchoolCertificatePage {
 			.join("");
 		this.$body
 			.find("tbody")
-			.html(html || `<tr><td colspan="9" class="text-center text-muted py-4">${__("No schools found")}</td></tr>`);
+			.html(html || `<tr><td colspan="8" class="text-center text-muted py-4">${__("No schools found")}</td></tr>`);
 		this.render_summary();
 	}
 
-	download(schools) {
-		schools = schools || [...this.selected];
-		if (!schools.length) {
-			frappe.msgprint(__("Select at least one eligible school."));
-			return;
-		}
-		if (schools.length > SC_MAX_DOWNLOAD) {
-			frappe.msgprint(
-				__("You selected {0} schools. Please download at most {1} certificates at a time (use the Province or City filter to split).", [
-					schools.length,
-					SC_MAX_DOWNLOAD,
-				])
-			);
-			return;
-		}
-		frappe.prompt(
-			[
-				{
-					fieldname: "cert_date",
-					label: __("Certificate Date"),
-					fieldtype: "Date",
-					reqd: 1,
-					default: this.last_cert_date || frappe.datetime.get_today(),
-					description: __("Printed on the DATE line of the certificate."),
-				},
-			],
-			({ cert_date }) => {
-				this.last_cert_date = cert_date;
-				open_url_post(`/api/method/${SC_API}.download_certificates`, {
-					schools: JSON.stringify(schools),
-					cert_date,
+	async download(button, row) {
+		button.disabled = true;
+		try {
+			const response = await fetch(`/api/method/${SC_API}.download_certificates`, {
+				method: "POST",
+				headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
+				body: new URLSearchParams({
+					schools: JSON.stringify([row.school]),
 					...this.period(),
-				});
-				frappe.show_alert(
-					{
-						message:
-							schools.length > 100
-								? __("Preparing {0} certificates… this can take up to a minute.", [schools.length])
-								: __("Preparing {0} certificate(s)…", [schools.length]),
-						indicator: "blue",
-					},
-					schools.length > 100 ? 15 : 5
-				);
-				// Reload so newly issued certificate numbers appear in the list
-				setTimeout(() => this.load(), schools.length > 100 ? 30000 : 6000);
-			},
-			__("Download {0} Certificate(s)", [schools.length]),
-			__("Download PDF")
-		);
+				}),
+			});
+			const number = response.headers.get("X-Certificate-Number");
+			if (!response.ok || !number) {
+				throw new Error(`Certificate download failed (HTTP ${response.status})`);
+			}
+
+			const url = URL.createObjectURL(await response.blob());
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = `Mission Partner Certificate - ${number} - ${row.school_label}.pdf`.replace(/\//g, "-");
+			document.body.appendChild(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+			row.certificate_no = number;
+			$(button).closest("tr").find(".sc-number").text(number);
+		} catch (error) {
+			frappe.msgprint(__("Could not download the certificate. Please refresh the page and try again."));
+		} finally {
+			button.disabled = false;
+		}
 	}
 }

@@ -285,14 +285,16 @@ const totals = computed(() => {
 	let gross = 0;
 	let n = 0;
 	let fo = 0;
+	let tax = 0;
 	for (const r of flatRows.value) {
 		if (r._type !== "row") continue;
 		n += 1;
 		if (r._fo) fo += 1;
 		net += Number(r.projected_net_pay || 0);
 		gross += Number(r.projected_gross_pay || 0);
+		tax += Number(r.amounts?.tax || 0);
 	}
-	return { n, fo, net, gross };
+	return { n, fo, net, gross, tax };
 });
 
 /** Footer totals for currently visible (filtered) employee rows */
@@ -985,6 +987,8 @@ onMounted(async () => {
 					</span>
 					<span>Gross <strong>{{ money(totals.gross) }}</strong></span>
 					<span>Net payable <strong>{{ money(totals.net) }}</strong></span>
+					<span title="Income tax already deducted from salaries (paid to FBR)">Tax <strong>{{ money(totals.tax) }}</strong></span>
+					<span title="Net payable + tax — same as the Excel salary sheet total">Salary sheet total (Net + Tax) <strong>{{ money(totals.net + totals.tax) }}</strong></span>
 					<span v-if="sheet.roster">On sheet <strong>{{ sheet.roster.on_sheet }}</strong></span>
 				</div>
 			</div>

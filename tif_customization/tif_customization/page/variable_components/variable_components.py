@@ -557,6 +557,8 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 			or flt(salary_row.get("gross_pay"))
 		)
 		att = attendance_map.get(emp.name) or {}
+		if salary_row.get("per_working_days"):
+			att = dict(att, deduction_days=0)  # absents already excluded by the structure formula
 		amounts = apply_attendance_to_amounts(amounts, base_gross, att, earning_keys)
 		activity = project_activity.get(emp.name)
 		if activity is not None:
@@ -754,6 +756,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 		"is_finalized": period_status.get("status") == "Finalized",
 		"approval": _approval_flags(period_status),
 		"month_kpis": _payroll_register_month_kpis(company, start_date, end_date, limit=6),
+		"merged_run_rows": _same_month_side_run_rows(company, start_date, end_date),
 	}
 
 
@@ -989,6 +992,7 @@ def _empty_response(month_label, start_date, end_date, company, earnings, deduct
 		"is_finalized": period_status.get("status") == "Finalized",
 		"approval": _approval_flags(period_status),
 		"month_kpis": _payroll_register_month_kpis(company, start_date, end_date, limit=6),
+		"merged_run_rows": _same_month_side_run_rows(company, start_date, end_date),
 	}
 
 
@@ -1106,6 +1110,8 @@ def _employee_period_amounts(
 		or flt(salary_row.get("gross_pay"))
 	)
 	att = attendance_by_employee([emp], end_date).get(employee) or {}
+	if salary_row.get("per_working_days"):
+		att = dict(att, deduction_days=0)  # absents already excluded by the structure formula
 	amounts = apply_attendance_to_amounts(amounts, base_gross, att, earning_keys)
 	activity = project_activity_for_sheet(company, start_date, end_date, [emp]).get(employee)
 	if activity is not None:
@@ -1557,6 +1563,26 @@ def finalize_variable_period(
 	return result
 
 
+def _per_working_days_employees(employee_ids, reference_date):
+	"""Employees whose current salary structure prorates pay by present days."""
+	if not employee_ids:
+		return set()
+	rows = frappe.db.sql(
+		"""
+		select ssa.employee, ssa.salary_structure
+		from `tabSalary Structure Assignment` ssa
+		where ssa.docstatus = 1 and ssa.employee in %(emps)s and ssa.from_date <= %(d)s
+		order by ssa.employee, ssa.from_date desc, ssa.creation desc
+		""",
+		{"emps": tuple(employee_ids), "d": reference_date},
+		as_dict=True,
+	)
+	latest = {}
+	for r in rows:
+		latest.setdefault(r.employee, r.salary_structure)
+	return {e for e, st in latest.items() if st and "per working days" in st.lower()}
+
+
 def _salary_reference_by_employee(employees, start_date, end_date, company):
 	"""Per-employee figures for variable sheet: gross from SSA; slip used for days/ded/net."""
 	reference_date = getdate(end_date)
@@ -1587,6 +1613,7 @@ def _salary_reference_by_employee(employees, start_date, end_date, company):
 	)
 	slip_by_employee = {s.employee: s for s in slips}
 	attendance_map = attendance_by_employee(list(emp_by_name.values()), end_date)
+	per_working_days_emps = _per_working_days_employees(list(emp_by_name.keys()), reference_date)
 
 	out = {}
 	for emp_name, emp in emp_by_name.items():
@@ -1603,15 +1630,24 @@ def _salary_reference_by_employee(employees, start_date, end_date, company):
 			else:
 				gross_pay = flt(assigned_gross)
 
+		# "Per Working Days" structures pay base / month days × present days on the slip,
+		# so the sheet must use the same prorated figure (absents are already excluded).
+		per_working_days = emp_name in per_working_days_emps
+		if per_working_days and assigned_gross:
+			assigned_gross = gross_pay
+
 		status = _employment_status(emp.employment_type)
 		if status == "Contractual":
-			perm_gross, contract_gross = 0, gross_pay
+			# Contract column: full assignment base (as on the Excel salary sheet);
+			# absents are shown separately as Leave Deduction.
+			perm_gross, contract_gross = 0, (flt(assigned_gross) if assigned_gross else gross_pay)
 		else:
 			# Permanent column: full assignment base; gross_pay may be attendance-prorated
 			perm_gross = flt(assigned_gross) if assigned_gross else gross_pay
 			contract_gross = 0
 
 		row = {
+			"per_working_days": 1 if per_working_days else 0,
 			"assignment_gross": flt(assigned_gross) if assigned_gross else 0,
 			"perm_gross": perm_gross,
 			"contract_gross": contract_gross,
@@ -1949,6 +1985,7 @@ def _payroll_register_month_kpis(company, current_start=None, current_end=None, 
 		month_name = calendar.month_name[cint(p.payroll_month)] if cint(p.payroll_month) else ""
 		year = cint(p.payroll_year) or end.year
 		label = f"{month_name} {year}".strip() if month_name else (p.period_label or f"{end.year}-{end.month:02d}")
+		sub_group = p.period_label.split(" · ", 1)[0].strip() if p.period_label and " · " in p.period_label else ""
 
 		out.append(
 			{
@@ -1962,11 +1999,94 @@ def _payroll_register_month_kpis(company, current_start=None, current_end=None, 
 				"headcount": headcount,
 				"amount": amount,
 				"is_current": str(start) == current_start and str(end) == current_end,
+				"sub_group": sub_group,
+			}
+		)
+
+	# One card per payroll month: merge separate runs (e.g. Field Officers) into the main period
+	grouped = {}
+	order = []
+	for item in out:
+		key = (item["payroll_year"], item["payroll_month"])
+		if key not in grouped:
+			grouped[key] = []
+			order.append(key)
+		grouped[key].append(item)
+
+	merged = []
+	for key in order:
+		parts = grouped[key]
+		main = next((x for x in parts if not x["sub_group"]), parts[0])
+		merged.append(
+			{
+				**main,
+				"headcount": sum(x["headcount"] for x in parts),
+				"amount": sum(x["amount"] for x in parts),
+				"is_current": any(x["is_current"] for x in parts),
+				"parts": [
+					{
+						"label": x["sub_group"] or _("Main payroll"),
+						"start_date": x["start_date"],
+						"end_date": x["end_date"],
+						"status": x["status"],
+						"headcount": x["headcount"],
+						"amount": x["amount"],
+						"is_current": x["is_current"],
+					}
+					for x in parts
+				],
 			}
 		)
 
 	# Chronological (oldest → newest) for left-to-right reading
-	out.reverse()
+	merged.reverse()
+	return merged
+
+
+def _same_month_side_run_rows(company, start_date, end_date):
+	"""Saved payments of side runs (e.g. Field Officers) in the same payroll month as the open
+	main period, so the register totals match payroll-portal (main + Field Officers)."""
+	if not company or not start_date or not end_date:
+		return []
+	start_date, end_date = getdate(start_date), getdate(end_date)
+	current = frappe.db.get_value(
+		"Variable Components Period",
+		{"company": company, "start_date": start_date, "end_date": end_date},
+		["payroll_month", "payroll_year", "period_label"],
+		as_dict=True,
+	)
+	# Only merge into the main period, never into a side run itself
+	if not current or (current.period_label and " · " in current.period_label):
+		return []
+	others = frappe.get_all(
+		"Variable Components Period",
+		filters={
+			"company": company,
+			"payroll_month": current.payroll_month,
+			"payroll_year": current.payroll_year,
+			"period_label": ["like", "% · %"],
+		},
+		fields=["start_date", "end_date", "period_label"],
+	)
+	out = []
+	for o in others:
+		run = o.period_label.split(" · ", 1)[0].strip()
+		rows = frappe.db.sql(
+			"""
+			SELECT p.employee, p.employee_name, p.payment_mode, p.bank_name, p.payable_amount,
+				e.department, e.employment_type
+			FROM `tabVariable Components Payment` p
+			LEFT JOIN `tabEmployee` e ON e.name = p.employee
+			WHERE p.company = %(company)s AND p.start_date = %(s)s AND p.end_date = %(e)s
+			  AND IFNULL(p.payable_amount, 0) > 0
+			""",
+			{"company": company, "s": o.start_date, "e": o.end_date},
+			as_dict=True,
+		)
+		for r in rows:
+			r["run"] = run
+			r["payable_amount"] = flt(r.payable_amount)
+			out.append(r)
 	return out
 
 

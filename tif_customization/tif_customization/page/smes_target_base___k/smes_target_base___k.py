@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 
+
 from tif_customization.tif_customization.api.field_visit_drilldown import (
 	_yes_field_sql,
 	get_visit_type_breakdown,
@@ -18,6 +19,8 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	increment_scale,
+	outcome_percent,
+	overall_percent,
 	per_day_points,
 	points_for,
 	region_label,
@@ -65,7 +68,17 @@ def get_report_data(filters=None):
 	}
 
 	# Increment tier uses the officer's assigned region (Excel sheet type)
-	focus_percent = (region_totals.get(region) or {}).get("percent") or 0
+	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _enriched_actuals
+
+	ytd_from = getdate(f"{fiscal_year_start}-07-01")
+	if ytd_from > to_date:
+		ytd_from = from_date
+	ytd_actuals = _enriched_actuals(ytd_from, to_date, staff, staff_tokens)
+	outcome_by_region = {rk: outcome_percent(rk, ytd_actuals) for rk in REGION_KEYS}
+	overall_by_region = {
+		rk: overall_percent(region_totals[rk]["percent"], outcome_by_region[rk]) for rk in REGION_KEYS
+	}
+	focus_percent = overall_by_region.get(region) or 0
 	visit_bd = get_visit_type_breakdown(from_date, to_date, staff)
 
 	return {
@@ -106,8 +119,19 @@ def get_report_data(filters=None):
 				"bold": True,
 			},
 			{
-				"label": _("Percentage"),
+				"label": _("Activity %"),
 				"values": {rk: region_totals[rk]["percent"] for rk in REGION_KEYS},
+				"bold": True,
+				"suffix": "%",
+			},
+			{
+				"label": _("Outcome %"),
+				"values": {rk: flt(outcome_by_region[rk], 2) for rk in REGION_KEYS},
+				"suffix": "%",
+			},
+			{
+				"label": _("Overall %"),
+				"values": {rk: flt(overall_by_region[rk], 2) for rk in REGION_KEYS},
 				"bold": True,
 				"suffix": "%",
 			},

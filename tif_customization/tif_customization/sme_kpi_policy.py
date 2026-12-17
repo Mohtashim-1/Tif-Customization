@@ -309,6 +309,24 @@ def increment_scale():
 	return get_policy()["increments"]
 
 
+def outcome_percent(region, actuals):
+	pcts = []
+	for cfg in outcome_targets(region):
+		target = flt(cfg.get("target"))
+		if not target:
+			continue
+		actual = flt((actuals or {}).get(cfg.get("key"), 0))
+		pcts.append(min(100.0, actual / target * 100.0))
+	if not pcts:
+		return 0.0
+	return sum(pcts) / len(pcts)
+
+
+def overall_percent(activity_pct, outcome_pct):
+	activity_weight, outcome_weight = weights()
+	return activity_weight * flt(activity_pct) + outcome_weight * flt(outcome_pct)
+
+
 def weights():
 	policy = get_policy()
 	activity = flt(policy.get("activity_weight") or 70) / 100.0

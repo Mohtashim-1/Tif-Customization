@@ -20,6 +20,8 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 )
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
+	outcome_percent,
+	overall_percent,
 	per_day_points,
 	points_for,
 	region_label,
@@ -352,6 +354,13 @@ def get_report_data(filters=None):
 	expected = working_days * meta["per_day_points"]
 	achieved = monthly_total
 	percent = (achieved / expected * 100) if expected else 0
+	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _enriched_actuals
+
+	ytd_from = getdate(f"{fy_start}-07-01")
+	if ytd_from > to_date:
+		ytd_from = from_date
+	outcome_pct = outcome_percent(sheet, _enriched_actuals(ytd_from, to_date, staff, tokens))
+	overall_pct = overall_percent(percent, outcome_pct)
 
 	visit_bd = get_visit_type_breakdown(from_date, to_date, staff)
 	months = _fiscal_months(
@@ -388,7 +397,10 @@ def get_report_data(filters=None):
 		"yearly_total": flt(yearly_total, 2),
 		"expected": flt(expected, 2),
 		"achieved": flt(achieved, 2),
-		"percent": flt(percent, 2),
+		"percent": flt(overall_pct, 2),
+		"activity_pct": flt(percent, 2),
+		"outcome_pct": flt(outcome_pct, 2),
+		"overall_pct": flt(overall_pct, 2),
 		"months": months,
 		"sheets": [
 			{"key": "karachi", "label": region_label("karachi")},

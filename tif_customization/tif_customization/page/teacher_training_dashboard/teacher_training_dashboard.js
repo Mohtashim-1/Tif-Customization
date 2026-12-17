@@ -24,6 +24,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		this.program_trainer = "";
 		this.inst_sort = { key: "sessions", dir: -1 };
 		this.summary_month = "";
+		this.summary_kind = "";
+		this.summary_query = "";
 		this.make();
 	}
 
@@ -65,7 +67,11 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-head p{margin:4px 0 0;color:var(--mute);font-size:13px}
 .tt-ctrl{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
 .tt-dates{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0}
-.tt-dates label{display:grid;gap:3px;margin:0;font-size:11px;font-weight:700;color:var(--mute)}
+.tt-date-field{width:136px;max-width:100%}
+.tt-date-field .form-group{margin:0}
+.tt-date-field .control-label{margin:0 0 3px;font-size:11px;font-weight:700;color:var(--mute)}
+.tt-date-field .help-box{display:none}
+.tt-date-field .form-control{height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
 .tt-seg{display:flex;background:#fff;border:1px solid var(--line);border-radius:9px;padding:3px}
 .tt-seg button{border:0;background:transparent;padding:5px 11px;border-radius:6px;font-size:12px;font-weight:700;color:var(--mute);cursor:pointer}
 .tt-seg button.on{background:#0F2A4A;color:#fff}
@@ -155,6 +161,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 .tt-rep-h{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .tt-rep-h h2{font-size:20px;font-weight:800;margin:0;letter-spacing:.02em}
 .tt-rep-h .sub{font-size:13px;font-style:italic;font-weight:700;color:#334155;margin-top:2px}
+.tt-sum-search{width:185px;max-width:100%}
 .tt-xl{width:100%;border-collapse:collapse;font-size:12.5px}
 .tt-xl th{background:#E2E8F0;color:var(--ink);font-weight:800;font-size:12px;text-align:center;padding:8px 6px;border:1px solid #CBD5E1}
 .tt-xl td{border:1px solid #CBD5E1;padding:6px 8px;vertical-align:middle}
@@ -209,9 +216,10 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		});
 		this.$app.on("submit", ".tt-dates", function (e) {
 			e.preventDefault();
-			const from_date = this.elements.from_date.value;
-			const to_date = this.elements.to_date.value;
-			if (!from_date || !to_date || from_date > to_date) {
+			const from_date = me.date_controls.from_date.get_value();
+			const to_date = me.date_controls.to_date.get_value();
+			const iso_date = /^\d{4}-\d{2}-\d{2}$/;
+			if (!iso_date.test(from_date) || !iso_date.test(to_date) || from_date > to_date) {
 				frappe.msgprint(__("Select both dates. From Date must be on or before To Date."));
 				return;
 			}
@@ -226,6 +234,16 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		this.$app.on("change", ".tt-sum-month", function () {
 			me.summary_month = $(this).val();
 			me.render();
+		});
+		this.$app.on("change", ".tt-sum-kind", function () {
+			me.summary_kind = $(this).val();
+			me.render();
+		});
+		this.$app.on("input", ".tt-sum-search", function () {
+			me.summary_query = this.value;
+			const { detail, groups } = me.summary_results(me.summary_data());
+			me.$main.find(".tt-sum-detail").html(detail);
+			me.$main.find(".tt-sum-groups").html(groups);
 		});
 		this.$app.on("click", ".tt-sum-print", () => this.print_summary());
 		// Ctrl/Cmd+P on the Summary tab prints the clean report instead of the screen
@@ -269,6 +287,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 	}
 
 	load() {
+		this.detach_date_filters();
 		this.$main.html(`<div class="tt-empty">${__("Loading training data…")}</div>`);
 		frappe.call({
 			method: "tif_customization.tif_customization.page.teacher_training_dashboard.teacher_training_dashboard.get_overview",
@@ -372,7 +391,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			.sort((a, b) => b.sessions - a.sessions || b.people - a.people);
 	}
 	is_workshop(p) {
-		return /workshop/i.test(p.kind || "") || /workshop/i.test(p.label || "");
+		return /workshop/i.test(p.kind || "") || /workshop/i.test(p.program || p.label || "");
 	}
 	list_view_of(label) {
 		const s = (this.data.sessions || []).find((x) => x.program === label);
@@ -412,12 +431,49 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 
 	// ---------- render ----------
 	render() {
+		this.detach_date_filters();
 		if (!this.data) {
 			this.$main.html(`<div class="tt-empty">${__("Could not load training data.")}</div>`);
 			return;
 		}
 		const body = { overview: () => this.view_overview(), programs: () => this.view_list("Training"), workshops: () => this.view_list("Workshop"), instructors: () => this.view_instructors(), program: () => this.view_program(), instructor: () => this.view_instructor(), summary: () => this.view_summary() }[this.view]();
 		this.$main.html(this.header() + this.tabs() + body);
+		this.mount_date_filters();
+	}
+
+	mount_date_filters() {
+		const slot = this.$main.find(".tt-date-slot");
+		if (!this.$dates) {
+			this.$dates = $(`<form class="tt-dates">
+				<div class="tt-date-field" data-date-field="from_date"></div>
+				<div class="tt-date-field" data-date-field="to_date"></div>
+				<button class="tt-btn ghost" type="submit">${__("Apply dates")}</button>
+			</form>`);
+			slot.replaceWith(this.$dates);
+			this.date_controls = {};
+			for (const [fieldname, label] of [["from_date", __("From Date")], ["to_date", __("To Date")]]) {
+				const control = frappe.ui.form.make_control({
+					parent: this.$dates.find(`[data-date-field="${fieldname}"]`),
+					df: { fieldname, label, fieldtype: "Date" },
+					render_input: true,
+				});
+				control.$input.attr("aria-label", label);
+				this.date_controls[fieldname] = control;
+			}
+		} else {
+			slot.replaceWith(this.$dates);
+		}
+		for (const [fieldname, control] of Object.entries(this.date_controls)) {
+			control.set_input(this.date_range?.[fieldname] || "");
+		}
+	}
+
+	detach_date_filters() {
+		if (!this.$dates) return;
+		for (const control of Object.values(this.date_controls)) {
+			if (control.datepicker.visible) control.datepicker.hide();
+		}
+		this.$dates.detach();
 	}
 
 	tabs() {
@@ -475,15 +531,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 					<select class="tt-sel tt-dept">${depts}</select>
 					<select class="tt-sel tt-fy">${fys}</select>
 					<div class="tt-seg">${seg}</div>
-					<form class="tt-dates">
-						<label>${__("From Date")}
-							<input class="tt-sel" type="date" name="from_date" value="${this.esc(this.date_range?.from_date)}" required>
-						</label>
-						<label>${__("To Date")}
-							<input class="tt-sel" type="date" name="to_date" value="${this.esc(this.date_range?.to_date)}" required>
-						</label>
-						<button class="tt-btn ghost" type="submit">${__("Apply dates")}</button>
-					</form>
+					<div class="tt-date-slot"></div>
 					<button class="tt-btn ghost tt-refresh" title="${__("Refresh")}">↻</button>
 					<button class="tt-btn tt-export">${__("Export report")}</button>
 				</div>
@@ -627,7 +675,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 
 	view_list(kind) {
 		const workshop = kind === "Workshop";
-		const sessions = this.sessions().filter((s) => (/workshop/i.test(s.kind || "") || /workshop/i.test(s.program || "")) === workshop);
+		const sessions = this.sessions().filter((s) => this.is_workshop(s) === workshop);
 		const progs = this.program_stats(sessions);
 		const label = workshop ? __("workshop") : __("program");
 		const label_plural = workshop ? __("Workshops") : __("Programs");
@@ -776,9 +824,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		const name = this.instructor;
 		const all = this.sessions().filter((s) => s.trainer === name);
 		if (!all.length) return `<div class="tt-card tt-empty">${__("No sessions for this instructor in the selected period.")}</div>`;
-		const isWs = (s) => /workshop/i.test(s.kind || "") || /workshop/i.test(s.program || "");
-		const workshops = all.filter(isWs);
-		const programs = all.filter((s) => !isWs(s));
+		const workshops = all.filter((s) => this.is_workshop(s));
+		const programs = all.filter((s) => !this.is_workshop(s));
 		const kind = this.instructor_kind || "";
 		const list = kind === "Workshop" ? workshops : kind === "Training" ? programs : all;
 		const stats = this.instructor_stats(all)[0];
@@ -853,11 +900,19 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		const months = this.summary_months();
 		if (this.summary_month && !months.some((m) => m.key === this.summary_month)) this.summary_month = "";
 		const month = this.summary_month;
-		const scoped = this.sessions().filter((s) => !month || s.date.slice(0, 7) === month);
-		const rows = scoped.filter((s) => s.status === "completed").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+		const kind = this.summary_kind;
+		const terms = this.summary_query.toLowerCase().match(/\S+/g) || [];
 		const dept_short = (d) => (/^t\.?\s*training$/i.test(d || "") ? "T.T" : d || "");
 		const mode_of = (s) => (/online/i.test(s.mode || "") ? "Online" : s.mode ? "Onsite" : "");
 		const topic_of = (s) => s.module || s.program || "—";
+		const scoped = this.sessions().filter((s) => {
+			if (month && s.date.slice(0, 7) !== month) return false;
+			if (kind && this.is_workshop(s) !== (kind === "Workshop")) return false;
+			if (!terms.length) return true;
+			const text = [topic_of(s), s.program, s.trainer, s.school, s.area, s.city, mode_of(s)].join(" ").toLowerCase();
+			return terms.every((term) => text.includes(term));
+		});
+		const rows = scoped.filter((s) => s.status === "completed").sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 		const add = (map, key, s) => {
 			const g = (map[key] = map[key] || { label: key, sessions: 0, people: 0 });
 			g.sessions += 1;
@@ -875,6 +930,8 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 		return {
 			months,
 			label,
+			subtitle: kind === "Workshop" ? __("Workshops") : kind === "Training" ? __("Programs") : __("Workshops & Trainings"),
+			empty_message: terms.length ? __("No conducted sessions match your search.") : __("No conducted sessions in this period."),
 			rows,
 			topic_of,
 			mode_of,
@@ -886,22 +943,36 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 	}
 	view_summary() {
 		const d = this.summary_data();
-		const n = (v) => (v ? this.fmt(v) : "-");
 		const opts = [`<option value="">${__("Whole period")} (${this.esc(this.period_label())})</option>`]
 			.concat(d.months.map((m) => `<option value="${m.key}" ${m.key === this.summary_month ? "selected" : ""}>${this.esc(m.label)}</option>`))
 			.join("");
+		const kinds = [["", __("All Workshops & Programs")], ["Workshop", __("Workshops")], ["Training", __("Programs")]]
+			.map(([value, label]) => `<option value="${value}" ${value === this.summary_kind ? "selected" : ""}>${this.esc(label)}</option>`)
+			.join("");
 		const ctrl = `<div class="tt-sum-ctrl tt-ctrl">
-			<select class="tt-sel tt-sum-month">${opts}</select>
+			<select class="tt-sel tt-sum-month" aria-label="${this.esc(__("Reporting period"))}">${opts}</select>
+			<select class="tt-sel tt-sum-kind" aria-label="${this.esc(__("Session type"))}">${kinds}</select>
+			<input type="search" class="tt-sel tt-sum-search" aria-label="${this.esc(__("Search sessions"))}"
+				placeholder="${this.esc(__("Search sessions"))}" value="${this.esc(this.summary_query)}">
 			<button class="tt-btn ghost tt-sum-print">${__("Print")}</button>
 		</div>`;
 		const head = `<div class="tt-rep-h"><div>
 			<h2>${__("THE ILM FOUNDATION")}</h2>
 			<div class="sub">${__("Monthly Report")} (${this.esc(d.label)})</div>
-			<div class="sub">${__("Workshops & Trainings")}</div>
+			<div class="sub">${this.esc(d.subtitle)}</div>
 		</div>${ctrl}</div>`;
-		if (!d.rows.length)
-			return `<div class="tt-rep">${head}<div class="tt-empty">${__("No conducted sessions in this period.")}${d.pending ? " " + __("{0} scheduled session(s) not yet conducted.", [d.pending]) : ""}</div></div>`;
+		const { detail, groups } = this.summary_results(d);
+		return `<div class="tt-rep">${head}<div class="tt-sum-detail">${detail}</div></div>
+			<div class="tt-sum-groups">${groups}</div>`;
+	}
 
+	summary_results(d) {
+		if (!d.rows.length) {
+			const pending = d.pending ? " " + __("{0} scheduled session(s) not yet conducted.", [d.pending]) : "";
+			return { detail: `<div class="tt-empty">${this.esc(d.empty_message + pending)}</div>`, groups: "" };
+		}
+
+		const n = (v) => (v ? this.fmt(v) : "-");
 		const detail = `<div class="tt-scroll"><table class="tt-xl" style="min-width:900px"><thead><tr>
 			<th style="width:44px">${__("S. No.")}</th><th style="width:110px">${__("Date")}</th><th>${__("Topic")}</th>
 			<th style="width:90px">${__("Mode of Training")}</th><th>${__("Trainer")}</th><th>${__("School")}</th>
@@ -934,13 +1005,14 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 			<tr class="tot"><td></td><td class="c">${__("Total")}</td><td class="c">${d.rows.length}</td><td class="c">${this.fmt(d.total)}</td></tr>
 			</tbody></table></div></div>`;
 
-		return `<div class="tt-rep">${head}${detail}
-				${d.pending ? `<div class="tt-note">${__("{0} scheduled session(s) in this period are not yet conducted and are not included.", [d.pending])}</div>` : ""}
-			</div>
-			<div class="tt-xl-grid">
+		const pending = d.pending ? `<div class="tt-note">${__("{0} scheduled session(s) not yet conducted.", [d.pending])}</div>` : "";
+		return {
+			detail: detail + pending,
+			groups: `<div class="tt-xl-grid">
 				${small(__("Summary"), __("Description"), d.summary)}
 				${small(__("Trainers Wise Summary"), __("Description"), d.trainers)}
-			</div>`;
+			</div>`,
+		};
 	}
 
 	print_summary() {
@@ -994,7 +1066,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 					<div class="txt">
 						<h1>THE ILM FOUNDATION</h1>
 						<div class="sub">Monthly Report (${e(d.label)})</div>
-						<div class="sub">Workshops &amp; Trainings</div>
+						<div class="sub">${e(d.subtitle)}</div>
 					</div>
 					<div class="meta">Sessions: <b>${d.rows.length}</b> &nbsp;·&nbsp; Participants: <b>${this.fmt(d.total)}</b></div>
 				</div>
@@ -1008,7 +1080,7 @@ frappe.tif_customization.TeacherTrainingDashboard = class TeacherTrainingDashboa
 						<tbody>${detail}<tr class="tot"><td colspan="7" style="text-align:right">Total</td><td class="c">${this.fmt(d.total)}</td></tr></tbody></table>
 						<div class="sec">${small("Summary", d.summary)}</div>
 						<div class="sec">${small("Trainers Wise Summary", d.trainers)}</div>`
-					: `<p>No conducted sessions in this period.</p>`
+					: `<p>${e(d.empty_message)}</p>`
 			}
 			</td></tr></tbody>
 		</table>

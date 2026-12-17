@@ -2,25 +2,107 @@
  "autoname": "hash",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["company", "activity_type", "effective_from", "currency", "rate"],
+ "field_order": [
+  "company",
+  "activity_type",
+  "effective_from",
+  "currency",
+  "rate",
+  "daily_limit_group",
+  "max_per_day"
+ ],
  "fields": [
-  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "reqd": 1},
-  {"fieldname": "activity_type", "fieldtype": "Select", "label": "Field Visit Activity", "reqd": 1, "in_list_view": 1},
-  {"fieldname": "effective_from", "fieldtype": "Date", "label": "Effective From", "reqd": 1, "in_list_view": 1},
-  {"fieldname": "currency", "fieldtype": "Link", "label": "Currency", "options": "Currency", "fetch_from": "company.default_currency", "read_only": 1},
-  {"fieldname": "rate", "fieldtype": "Currency", "label": "Rate per Activity", "options": "currency", "non_negative": 1, "reqd": 1, "in_list_view": 1, "description": "Add a later rate of zero to stop paying for this activity from that date."}
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "activity_type",
+   "fieldtype": "Select",
+   "label": "Field Visit Activity",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "label": "Effective From",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "fetch_from": "company.default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate per Activity",
+   "options": "currency",
+   "non_negative": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Add a later rate of zero to stop paying for this activity from that date."
+  },
+  {
+   "fieldname": "daily_limit_group",
+   "fieldtype": "Data",
+   "label": "Daily Limit Group",
+   "in_list_view": 1,
+   "description": "Activities with the same group share one daily limit (e.g. Visit for Visits, M&E and Ulama meetings). Leave blank to limit this activity on its own."
+  },
+  {
+   "fieldname": "max_per_day",
+   "fieldtype": "Int",
+   "label": "Max Paid per Day",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "description": "0 = no limit. Activities beyond this number on the same day are not paid."
+  }
  ],
  "module": "Tif Customization",
  "name": "OTR Activity Charge",
  "permissions": [
-  {"role": "System Manager", "create": 1, "read": 1, "write": 1, "report": 1},
-  {"role": "HR Manager", "create": 1, "read": 1, "write": 1, "report": 1},
-  {"role": "Accounts Manager", "create": 1, "read": 1, "write": 1, "report": 1},
-  {"role": "HR User", "read": 1},
-  {"role": "COO", "read": 1}
+  {
+   "role": "System Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1
+  },
+  {
+   "role": "HR Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1
+  },
+  {
+   "role": "HR User",
+   "read": 1
+  },
+  {
+   "role": "COO",
+   "read": 1
+  }
  ],
  "sort_field": "effective_from",
  "sort_order": "DESC",
  "title_field": "activity_type",
- "track_changes": 1
+ "track_changes": 1,
+ "modified": "2026-12-12 17:00:00.000000"
 }
