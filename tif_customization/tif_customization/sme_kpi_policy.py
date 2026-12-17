@@ -498,32 +498,20 @@ def ensure_settings():
 	if changed:
 		doc.flags.ignore_permissions = True
 		doc.save()
-	_ensure_workspace_link()
+	_remove_workspace_link()
 	frappe.cache().delete_value("sme_kpi_policy")
 
 
-def _ensure_workspace_link():
+def _remove_workspace_link():
+	"""Keep SME KPI Settings off the Reports workspace."""
 	if not frappe.db.exists("Workspace", "Reports"):
 		return
-	exists = frappe.db.exists(
-		"Workspace Link",
-		{"parent": "Reports", "link_to": "SME KPI Settings", "link_type": "DocType"},
-	)
-	if exists:
-		return
 	workspace = frappe.get_doc("Workspace", "Reports")
-	row = {
-		"type": "Link",
-		"label": "SME KPI Settings",
-		"link_type": "DocType",
-		"link_to": "SME KPI Settings",
-		"hidden": 0,
-		"onboard": 0,
-	}
 	links = []
-	inserted = False
+	removed = False
 	for link in workspace.links:
 		if link.link_to == "SME KPI Settings":
+			removed = True
 			continue
 		links.append(
 			{
@@ -537,11 +525,8 @@ def _ensure_workspace_link():
 				"link_count": link.link_count,
 			}
 		)
-		if not inserted and link.type == "Card Break" and link.label == "SME":
-			links.append(row)
-			inserted = True
-	if not inserted:
-		links.append(row)
+	if not removed:
+		return
 	workspace.set("links", [])
 	for link in links:
 		workspace.append("links", link)
@@ -550,11 +535,11 @@ def _ensure_workspace_link():
 			link.link_count = sum(
 				1
 				for item in workspace.links
-				if item.type == "Link" and item.link_to in {
+				if item.type == "Link"
+				and item.link_to in {
 					"sme-kpi-details",
 					"sme-summary-report-copy",
 					"supervisor-target-ba",
-					"SME KPI Settings",
 				}
 			)
 	workspace.flags.ignore_permissions = True
