@@ -237,11 +237,25 @@ def get_report_data(filters=None):
 	ytd_activity_pct = flt(
 		(ytd_activity_actual / ytd_activity_expected * 100) if ytd_activity_expected else 0.0, 2
 	)
-	increment_tier = _increment_tier(overall_pct)
+	increment_tier = _increment_tier(activity_pct)
+	sheet = _sheet_payload(
+		supervisor,
+		supervisor_info,
+		from_date,
+		to_date,
+		month_from,
+		working_days,
+		filters,
+	)
 
 	return {
 		"foundation_title": _("The ILM Foundation"),
 		"sheet_title": _("Supervisors Target Base - KPIs"),
+		"regions": sheet["regions"],
+		"focus_region": sheet["focus_region"],
+		"sheet_rows": sheet["sheet_rows"],
+		"summary_rows": sheet["summary_rows"],
+		"footnotes": sheet["footnotes"],
 		"from_date": str(from_date),
 		"to_date": str(to_date),
 		"month_from": str(month_from),
@@ -274,9 +288,8 @@ def get_report_data(filters=None):
 		"increment_scale": INCREMENT_SCALE,
 		"increment_tier": increment_tier,
 		"increment_achieved": (increment_tier or {}).get("increment") or "",
-		"reward_note": _("Highest % Achiever {0}-{1}     Cash Reward with Shield").format(
-			fy_start_year, fy_start_year + 1
-		),
+		"reward_note": _("Highest % Achiver {0}-{1}").format(fy_start_year, fy_start_year + 1),
+		"reward_value": _("Cash Reward with Shield"),
 		"notes": [
 			_("Sheet layout follows Target Base - KPIs: yearly compulsory target, monthly points, Percentage, monthly performance, and increment."),
 			_("Yearly columns cover From Date to To Date; Monthly columns cover the month of To Date."),
@@ -286,6 +299,255 @@ def get_report_data(filters=None):
 			_("Overall % = 70% activity (monthly points) + 30% outcome (invitations + volunteers vs yearly mins, YTD)."),
 			_("All Supervisors: targets are multiplied by the number of supervisors and only the supervisors' own activities are counted."),
 			_("Supervisor Field Staff are active Employees whose Reports To is the selected supervisor."),
+		],
+	}
+
+
+SHEET_REGIONS = (
+	{"key": "karachi", "label": "Karachi", "theme": "tan", "order": "standard"},
+	{"key": "punjab", "label": "Punjab", "theme": "blue", "order": "punjab"},
+	{"key": "urban", "label": "Other Province Urban Areas", "theme": "blue", "order": "standard"},
+	{"key": "rural", "label": "Other Province Rural Areas", "theme": "tan", "order": "standard"},
+)
+
+
+def _division_region(division):
+	text = (division or "").strip().lower()
+	if "karachi" in text:
+		return "karachi"
+	if "punjab" in text:
+		return "punjab"
+	if "rural" in text:
+		return "rural"
+	return "urban"
+
+
+def _supervisor_rows():
+	from tif_customization.tif_customization.doctype.field_officer.field_officer import (
+		list_field_supervisors,
+	)
+
+	return list_field_supervisors()
+
+
+def _info_from_supervisor_rows(rows, label):
+	names = []
+	for row in rows:
+		names.extend(v for v in (row.get("employee"), row.get("employee_name"), row.get("user_id")) if v)
+	return {
+		"label": label,
+		"employee": rows[0].get("employee") if len(rows) == 1 else None,
+		"names": names or ["__none__"],
+		"headcount": len(rows) or 0,
+	}
+
+
+def _selected_supervisor_row(supervisor, supervisor_info):
+	needle = {
+		(supervisor or "").strip().lower(),
+		(supervisor_info.get("employee") or "").strip().lower(),
+		(supervisor_info.get("user_id") or "").strip().lower(),
+		(supervisor_info.get("label") or "").strip().lower(),
+	}
+	needle.discard("")
+	for row in _supervisor_rows():
+		values = {
+			(row.get("employee") or "").strip().lower(),
+			(row.get("employee_name") or "").strip().lower(),
+			(row.get("user_id") or "").strip().lower(),
+			(row.get("field_officer") or "").strip().lower(),
+			(row.get("label") or "").strip().lower(),
+		}
+		if needle & values:
+			return row
+	return None
+
+
+def _region_summary(info, from_date, to_date, month_from, working_days_override):
+	headcount = info.get("headcount") or 0
+	employee = info.get("employee")
+	if not headcount:
+		return {
+			"active": False,
+			"working_days": "-",
+			"per_day_points": "-",
+			"expected": "-",
+			"achieved": "-",
+			"percentage": "-",
+			"full_month_wd": 0,
+		}
+	monthly = _count_actuals(month_from, to_date, info)
+	wd_info = _working_days_info(month_from, to_date, employee)
+	working_days = cint(working_days_override) or wd_info["working_days"]
+	full_month_wd = _working_days_info(
+		get_first_day(to_date), get_last_day(to_date), employee, cutoff_today=False
+	)["working_days"]
+	activity_yearly = _metric_target_sum(ACTIVITY_METRICS) * headcount
+	activity_monthly_target = flt(activity_yearly / 12.0, 4)
+	per_day_points = flt(activity_monthly_target / full_month_wd, 4) if full_month_wd else 0.0
+	expected = flt(working_days * per_day_points, 2)
+	achieved = flt(_sum_metrics(monthly, ACTIVITY_METRICS), 2)
+	percentage = flt((achieved / expected * 100) if expected else 0.0, 2)
+	return {
+		"active": True,
+		"working_days": working_days,
+		"per_day_points": flt(per_day_points, 2),
+		"expected": expected,
+		"achieved": achieved,
+		"percentage": percentage,
+		"full_month_wd": full_month_wd,
+		"monthly": monthly,
+		"yearly": _count_actuals(from_date, to_date, info),
+		"headcount": headcount,
+	}
+
+
+def _sheet_cell(row, summary, show_actual):
+	target = row.get("target")
+	metric = row.get("metric")
+	if target is None or not metric:
+		return {"per_day_target": "-", "points": "-", "yearly": "-", "actual": None}
+	headcount = summary.get("headcount") or 1
+	yearly_target = target * headcount
+	monthly_target = flt(yearly_target / 12.0, 2)
+	full_month_wd = summary.get("full_month_wd") or 0
+	per_day = flt(monthly_target / full_month_wd, 2) if full_month_wd else "-"
+	actual = None
+	if show_actual and summary.get("active"):
+		actual = cint((summary.get("yearly") or {}).get(metric) or 0)
+	return {
+		"per_day_target": per_day,
+		"points": 1,
+		"yearly": yearly_target,
+		"actual": actual,
+	}
+
+
+def _sheet_payload(supervisor, supervisor_info, from_date, to_date, month_from, working_days, filters):
+	selected = _selected_supervisor_row(supervisor, supervisor_info) if supervisor else None
+	focus_region = _division_region(selected.get("division")) if selected else ""
+	all_rows = _supervisor_rows()
+	regions = []
+	summaries = {}
+	for region in SHEET_REGIONS:
+		if selected:
+			rows = [selected] if _division_region(selected.get("division")) == region["key"] else []
+			show_actual = bool(rows)
+			info = _info_from_supervisor_rows(rows, selected.get("employee_name") or supervisor) if rows else {
+				"headcount": 1,
+				"employee": selected.get("employee"),
+				"names": ["__none__"],
+			}
+			# Keep the template targets visible in every region. Actuals stay on the supervisor's region.
+			summary = _region_summary(info, from_date, to_date, month_from, working_days if rows else 0)
+			if not rows:
+				summary["active"] = False
+				summary["headcount"] = 1
+				summary["full_month_wd"] = _working_days_info(
+					get_first_day(to_date), get_last_day(to_date), selected.get("employee"), cutoff_today=False
+				)["working_days"]
+		else:
+			rows = [row for row in all_rows if _division_region(row.get("division")) == region["key"]]
+			show_actual = bool(rows)
+			info = _info_from_supervisor_rows(rows, region["label"]) if rows else {
+				"headcount": 1,
+				"employee": None,
+				"names": ["__none__"],
+			}
+			summary = _region_summary(info, from_date, to_date, month_from, working_days if rows else 0)
+			if not rows:
+				summary["active"] = False
+		summaries[region["key"]] = summary
+		regions.append(
+			{
+				"key": region["key"],
+				"label": region["label"],
+				"theme": region["theme"],
+				"order": region["order"],
+				"show_actual": show_actual,
+			}
+		)
+
+	sheet_rows = [
+		{
+			"key": "per_day_points",
+			"label": _("Per Day Points to be achived by each Supervisor"),
+			"category": "-",
+			"is_header": True,
+			"regions": {
+				region["key"]: {
+					"per_day_target": "-",
+					"points": summaries[region["key"]].get("per_day_points"),
+					"yearly": "-",
+					"actual": None,
+				}
+				for region in SHEET_REGIONS
+			},
+		}
+	]
+	for row in KPI_ROWS:
+		category = "Core Responsibility" if row.get("target") is not None else "-"
+		sheet_rows.append(
+			{
+				"key": row["key"],
+				"label": _(row["particulars"]),
+				"category": category,
+				"regions": {
+					region["key"]: _sheet_cell(
+						row,
+						summaries[region["key"]],
+						next(item["show_actual"] for item in regions if item["key"] == region["key"]),
+					)
+					for region in SHEET_REGIONS
+				},
+			}
+		)
+
+	def summary_value(key, field, suffix=""):
+		summary = summaries[key]
+		if not summary.get("active"):
+			return "-"
+		value = summary.get(field)
+		if suffix == "%":
+			return f"{flt(value, 2)}%"
+		return value
+
+	summary_rows = [
+		{
+			"label": _("No of Working Days"),
+			"values": {region["key"]: summary_value(region["key"], "working_days") for region in SHEET_REGIONS},
+		},
+		{
+			"label": _("Per day Target Points"),
+			"values": {region["key"]: summary_value(region["key"], "per_day_points") for region in SHEET_REGIONS},
+		},
+		{
+			"label": _("Total Expected Targets Points Monthly ***"),
+			"bold": True,
+			"values": {region["key"]: summary_value(region["key"], "expected") for region in SHEET_REGIONS},
+		},
+		{
+			"label": _("Total Achive Points Monthly"),
+			"bold": True,
+			"values": {region["key"]: summary_value(region["key"], "achieved") for region in SHEET_REGIONS},
+		},
+		{
+			"label": _("Percentage"),
+			"bold": True,
+			"values": {
+				region["key"]: summary_value(region["key"], "percentage", "%") for region in SHEET_REGIONS
+			},
+		},
+	]
+	return {
+		"regions": regions,
+		"focus_region": focus_region,
+		"sheet_rows": sheet_rows,
+		"summary_rows": summary_rows,
+		"footnotes": [
+			_("* Model School  A: Affiliated with With atleast one Program of 3 department."),
+			_("** Model School  B: Affiliated with With atleast one Program of 2 departments."),
+			_("*** Total expected targets points depends on total no of working days."),
 		],
 	}
 
