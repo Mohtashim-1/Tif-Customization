@@ -69,36 +69,6 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 								<label>${__("Company")}</label>
 								<select class="form-control company-filter"></select>
 							</div>
-							<div class="vc-toolbar__actions">
-								<span class="vc-dirty-hint">${__("Unsaved changes")}</span>
-								<span class="vc-period-status-badge text-muted"></span>
-								<button class="btn btn-default btn-sm btn-reload">
-									<i class="fa fa-refresh"></i> ${__("Reload")}
-								</button>
-								<button class="btn btn-default btn-sm btn-import-sheet" title="${__("Import Staff Salary Sheet Excel (e.g. July 2026) into this period")}">
-									<i class="fa fa-upload"></i> ${__("Import salary sheet")}
-								</button>
-								<button class="btn btn-primary btn-sm btn-save-draft" title="${__("Save variables, bank/mode, and payable amounts (no salary slips)")}">
-									<i class="fa fa-save"></i> ${__("Save draft")}
-								</button>
-								<button class="btn btn-warning btn-sm btn-submit-coo" title="${__("Save and send to COO Shahid Khan for approval")}" style="display:none">
-									<i class="fa fa-paper-plane"></i> ${__("Submit for COO approval")}
-								</button>
-								<button class="btn btn-default btn-sm btn-withdraw-coo" title="${__("Withdraw submission and edit again")}" style="display:none">
-									<i class="fa fa-undo"></i> ${__("Withdraw")}
-								</button>
-								<button class="btn btn-success btn-sm btn-approve-coo" title="${__("Approve this period for payroll")}" style="display:none">
-									<i class="fa fa-thumbs-up"></i> ${__("Approve")}
-								</button>
-								<button class="btn btn-danger btn-sm btn-reject-coo" title="${__("Reject and send back to HR")}" style="display:none">
-									<i class="fa fa-thumbs-down"></i> ${__("Reject")}
-								</button>
-								<button class="btn btn-success btn-sm btn-finalize" title="${__("After COO approval: create Payroll Entry + Salary Slips")}" style="display:none">
-									<i class="fa fa-check-circle"></i> ${__("Finalize & create salary slips")}
-								</button>
-								<a class="btn btn-default btn-sm" href="/app/additional-salary">${__("Additional Salary List")}</a>
-								<a class="btn btn-default btn-sm vc-link-payroll-entry" href="/app/payroll-entry" style="display:none">${__("Open Payroll Entry")}</a>
-							</div>
 						</div>
 						<div class="vc-roster-panel" style="display:none">
 							<div class="vc-roster-panel__actions">
@@ -121,15 +91,6 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 								<button type="button" class="btn btn-xs btn-default btn-payroll-all">${__("Select all")}</button>
 								<button type="button" class="btn btn-xs btn-default btn-payroll-none">${__("Select none")}</button>
 							</div>
-						</div>
-						<div class="vc-legend">
-							<span><i class="swatch-salary"></i> ${__("Salary from slip (read-only)")}</span>
-							<span><i class="swatch-earn"></i> ${__("Variable earnings (editable → Additional Salary)")}</span>
-							<span><i class="swatch-ded"></i> ${__("Variable deductions (editable)")}</span>
-							<span><i class="swatch-pf"></i> ${__("PF (auto-calculated → Additional Salary on save)")}</span>
-							<span><i class="swatch-tax"></i> ${__("Tax (defaults from Employee Income Tax, editable)")}</span>
-							<span><i class="swatch-dirty"></i> ${__("Edited (not saved)")}</span>
-							<span><i class="swatch-payroll"></i> ${__("Included in payroll run")}</span>
 						</div>
 						<div class="vc-payroll-register-summary-wrap">
 							<div class="vc-payroll-register-summary"></div>
@@ -1874,7 +1835,6 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						${month_kpis
 							.map((m) => {
 								const current_cls = m.is_current ? " is-current" : "";
-								const status = m.status ? frappe.utils.escape_html(m.status) : "";
 								return `<div class="vc-month-kpi${current_cls}" title="${frappe.utils.escape_html(
 									m.period_label || m.label,
 								)}">
@@ -1892,7 +1852,6 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 											<span class="vc-month-kpi__stat-value">${this.fmt_plain(m.amount || 0)}</span>
 										</div>
 									</div>
-									${status ? `<div class="vc-month-kpi__status">${status}</div>` : ""}
 								</div>`;
 							})
 							.join("")}
