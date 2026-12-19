@@ -30,7 +30,10 @@ def get_report_data(from_date=None, to_date=None, reference_date=None, donor=Non
 			DATE_FORMAT(d.donation_date, '%%Y-%%m') AS month_key,
 			CASE
 				WHEN COALESCE(dt.category, '') = 'Zakat' THEN 'Zakat'
-				WHEN d.donation_type = 'Rental Income' OR LOWER(COALESCE(d.donation_type, '')) LIKE '%%endowment%%' THEN 'Endowment Funds'
+				WHEN d.donation_type = 'Endowment Fund'
+					OR COALESCE(dt.category, '') = 'Endowment Fund'
+					OR LOWER(COALESCE(d.donation_type, '')) LIKE '%%endowment%%'
+					OR LOWER(COALESCE(d.remarks, '')) LIKE '%%endowment%%' THEN 'Endowment Funds'
 				ELSE 'Donation'
 			END AS receipt_type,
 			SUM(COALESCE(d.received_amount, 0)) AS received_amount
@@ -40,6 +43,10 @@ def get_report_data(from_date=None, to_date=None, reference_date=None, donor=Non
 		WHERE d.docstatus = 1
 		  AND d.donation_date BETWEEN %(from_date)s AND %(to_date)s
 		  AND (%(donor)s = '' OR d.donor = %(donor)s)
+		  AND NOT (
+			(d.donation_type = 'Rental Income' OR COALESCE(dt.category, '') = 'Other Income')
+			AND LOWER(COALESCE(d.remarks, '')) NOT LIKE '%%endowment%%'
+		  )
 		GROUP BY donor_name, donor_id, donor_type, month_key, receipt_type
 		ORDER BY donor_name, receipt_type, month_key
 		""",

@@ -33,8 +33,8 @@ frappe.pages["purchase-from-endowment-fund"].on_page_load = function (wrapper) {
 							</div>
 							<div class="zakat-hero__side">
 								<div class="zakat-actions">
-									<a href="/app/donation?donation_type=Rental%20Income">${__("Endowment Receipts")}</a>
-									<a href="/app/account/MEEZAN%20BANK%20-%20TIF">${__("Meezan Bank")}</a>
+									<a href="/app/donation?donation_type=Endowment%20Fund">${__("Endowment Receipts")}</a>
+									<a href="/app/account/Endowment%20Fund%20-%20TIF">${__("Endowment Fund Account")}</a>
 								</div>
 								<div class="zakat-hero-stats" id="zakat-hero-stats"></div>
 							</div>
@@ -102,7 +102,7 @@ frappe.pages["purchase-from-endowment-fund"].on_page_load = function (wrapper) {
 							<div class="zakat-panel__head">
 								<div>
 									<h3>${__("Endowment Received Details")}</h3>
-									<p>${__("Received amount is calculated from Rental Income / Endowment donation receipts")}</p>
+									<p>${__("Received amount is calculated from Endowment Fund receipts")}</p>
 								</div>
 							</div>
 							<div class="zakat-table-wrap zakat-table-wrap--lg" id="zakat-received"></div>
@@ -197,7 +197,7 @@ frappe.pages["purchase-from-endowment-fund"].on_page_load = function (wrapper) {
 						value: this.money(summary.zakat_received),
 						color: "#059669",
 						icon: "↓",
-						hint: __("GL opening + Rental Income / Endowment receipts"),
+						hint: __("GL opening + Endowment Fund receipts"),
 					},
 					{
 						label: __("Used for Purchases"),
@@ -256,7 +256,7 @@ frappe.pages["purchase-from-endowment-fund"].on_page_load = function (wrapper) {
 						<div class="zakat-usage__foot">
 							<span>${__("Remaining")}: <strong>${this.money(remaining)}</strong></span>
 							<span>${__("Source")}: ${__(
-								"GL Endowment Fund opening + Rental Income receipts − Endowment-marked purchase payments"
+								"GL Endowment Fund opening + Endowment Fund receipts − Endowment-marked purchase payments"
 							)}</span>
 						</div>
 					</div>

@@ -133,6 +133,31 @@ def _render_simple_receipt_html(doc):
 	except Exception:
 		pass
 
+	remarks_raw = doc.remarks or ""
+	is_endowment = (
+		(doc.donation_type == "Endowment Fund")
+		or (doc.donation_category == "Endowment Fund")
+		or ("endowment" in remarks_raw.lower())
+	)
+	is_rental_income = (not is_endowment) and (
+		(doc.donation_type == "Rental Income") or (doc.donation_category == "Other Income")
+	)
+	if is_rental_income:
+		receipt_title = "Receipt Voucher — Other Income"
+		party_label = "Received From"
+		extra_pills = '<span class="pill">Other Income</span>'
+		classification_row = "<tr><td class='label'>Classification</td><td><b>Other Income</b> — Rental Income (RENT INCOME - TIF)</td></tr>"
+	elif is_endowment:
+		receipt_title = "Endowment Fund Receipt"
+		party_label = "Received From"
+		extra_pills = '<span class="pill">Endowment Fund</span>'
+		classification_row = "<tr><td class='label'>Classification</td><td><b>Endowment Fund</b> (Endowment Fund - TIF)</td></tr>"
+	else:
+		receipt_title = "Donation Receipt"
+		party_label = "Donor"
+		extra_pills = ""
+		classification_row = ""
+
 	student_row = (
 		f"<tr><td class='label'>Student</td><td>{student}</td></tr>" if student else ""
 	)
@@ -167,10 +192,11 @@ def _render_simple_receipt_html(doc):
 	<div class="card">
 		<div class="top">
 			<div class="top-left">
-				<h1 class="title">Donation Receipt</h1>
+				<h1 class="title">{receipt_title}</h1>
 				<div class="company">{company}</div>
 				<div style="margin-top:8px;">
 					<span class="pill">{donation_type}</span>
+					{extra_pills}
 				</div>
 			</div>
 			<div class="top-right">
@@ -181,15 +207,16 @@ def _render_simple_receipt_html(doc):
 			</div>
 		</div>
 		<table>
-			<tr><td class="label">Donor</td><td>{donor}</td></tr>
+			<tr><td class="label">{party_label}</td><td>{donor}</td></tr>
 			<tr><td class="label">Amount Received</td><td class="amount">{amount}</td></tr>
+			{classification_row}
 			<tr><td class="label">Payment Method</td><td>{payment_method}</td></tr>
 			{student_row}
 			{remarks_row}
 		</table>
 		<div class="footer">
 			<div class="footer-left">
-				<div class="small">This is a system-generated donation receipt.</div>
+				<div class="small">This is a system-generated receipt.</div>
 			</div>
 			<div class="footer-right">{qr_html}</div>
 		</div>

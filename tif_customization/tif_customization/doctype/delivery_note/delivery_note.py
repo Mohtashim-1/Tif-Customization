@@ -323,7 +323,7 @@ def create_reverse_journal_entry(return_doc, original_je_name, original_dn):
 		return None
 
 	je.insert()
-	je.submit()
+	je.db_set("workflow_state", "For Approval", update_modified=False)
 	return je.name
 
 def create_journal_entry(doc, selected_charge=None):
@@ -361,29 +361,35 @@ def create_journal_entry(doc, selected_charge=None):
 	je.cheque_date = getdate(nowdate())
 	je.user_remark = f"Courier charges for {doc.name}"
 
-	# Check payment mode
+	# Check payment mode — Journal Vouchers cannot be used for Cash payments; use Payment Entry
 	if doc.custom_courier_mode_of_payment == "Cash":
-		# Cash payment: Credit Cash, Debit Courier Account
 		cash_account = company_settings.default_cash_account
-
 		if not cash_account:
 			frappe.throw("Please set Cash Account in Company Settings.")
-
-		# Add debit entry (Courier Account)
-		je.append("accounts", {
-			"account": courier_account,
-			"debit_in_account_currency": doc.custom_delivery_rate,
-			"credit_in_account_currency": 0,
-			"cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') and doc.custom_supply_chain_cost_center else None
+		pe = frappe.get_doc({
+			"doctype": "Payment Entry",
+			"payment_type": "Pay",
+			"company": doc.company,
+			"posting_date": getdate(nowdate()),
+			"mode_of_payment": "Cash",
+			"paid_from": cash_account,
+			"paid_to": courier_account,
+			"paid_amount": flt(doc.custom_delivery_rate),
+			"received_amount": flt(doc.custom_delivery_rate),
+			"cost_center": getattr(doc, "custom_supply_chain_cost_center", None) or None,
+			"remarks": f"Courier cash charges for {doc.name}",
 		})
-
-		# Add credit entry (Cash Account)
-		je.append("accounts", {
-			"account": cash_account,
-			"debit_in_account_currency": 0,
-			"credit_in_account_currency": doc.custom_delivery_rate,
-			"cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') and doc.custom_supply_chain_cost_center else None
-		})
+		if courier_party:
+			pe.party_type = "Supplier"
+			pe.party = courier_party
+			pe.paid_to = company_settings.default_payable_account or courier_account
+		pe.insert()
+		frappe.msgprint(
+			_("Payment Entry {0} created (Draft) for courier cash payment of {1}.").format(
+				pe.name, doc.custom_delivery_rate
+			)
+		)
+		return
 	else:
 		# Non-cash payment: Debit Courier Account (expense), Credit Payable Account (liability)
 		payable_account = company_settings.default_payable_account
@@ -412,7 +418,7 @@ def create_journal_entry(doc, selected_charge=None):
 		})
 
 	je.insert()
-	je.submit()
+	je.db_set("workflow_state", "For Approval", update_modified=False)
 
 	# Store Journal Entry name in custom field (if field exists)
 	try:
@@ -423,9 +429,9 @@ def create_journal_entry(doc, selected_charge=None):
 
 	# Add connection from Delivery Note to Journal Entry
 	delivery_note_doc = frappe.get_doc("Delivery Note", doc.name)
-	delivery_note_doc.add_comment("Info", f"Journal Entry <a href='/app/journal-entry/{je.name}'>{je.name}</a> created for courier charges")
+	delivery_note_doc.add_comment("Info", f"Journal Entry <a href='/app/journal-entry/{je.name}'>{je.name}</a> created (Pending Approval) for courier charges")
 
-	frappe.msgprint(f"Journal Entry {je.name} created successfully for delivery rate of {doc.custom_delivery_rate}")
+	frappe.msgprint(f"Journal Entry {je.name} created and sent For Approval for delivery rate of {doc.custom_delivery_rate}")
 
 def create_transport_journal_entry(doc):
     """Create Journal Entry for transport charges - cash payment to transport expense account"""
@@ -456,39 +462,26 @@ def create_transport_journal_entry(doc):
     if not transport_account:
         frappe.throw("Please set Account in Transport doctype.")
     
-    # Create Journal Entry
-    je = frappe.new_doc("Journal Entry")
-    je.voucher_type = "Journal Entry"
-    je.posting_date = getdate(nowdate())
-    je.company = doc.company
-    je.cheque_no = doc.name
-    je.cheque_date = getdate(nowdate())
-    je.user_remark = f"Transport charges for {doc.name}"
-    
-    # Add debit entry (Transport Expense Account)
-    je.append("accounts", {
-        "account": transport_account,
-        "debit_in_account_currency": total_amount,
-        "credit_in_account_currency": 0,
-        "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') else None
+    # Payments cannot be made via Journal Entry — create a Payment Entry instead
+    pe = frappe.get_doc({
+        "doctype": "Payment Entry",
+        "payment_type": "Pay",
+        "company": doc.company,
+        "posting_date": getdate(nowdate()),
+        "mode_of_payment": "Cash",
+        "paid_from": cash_account,
+        "paid_to": transport_account,
+        "paid_amount": flt(total_amount),
+        "received_amount": flt(total_amount),
+        "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') else None,
+        "remarks": f"Transport charges for {doc.name}",
     })
-    
-    # Add credit entry (Cash Account)
-    je.append("accounts", {
-        "account": cash_account,
-        "debit_in_account_currency": 0,
-        "credit_in_account_currency": total_amount,
-        "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') else None
-    })
-    
-    je.insert()
-    je.submit()
-    
-    # Add connection from Delivery Note to Journal Entry
+    pe.insert()
+
     delivery_note_doc = frappe.get_doc("Delivery Note", doc.name)
-    delivery_note_doc.add_comment("Info", f"Journal Entry <a href='/app/journal-entry/{je.name}'>{je.name}</a> created for transport charges")
-    
-    frappe.msgprint(f"Journal Entry {je.name} created successfully for transport charges of {total_amount}")
+    delivery_note_doc.add_comment("Info", f"Payment Entry <a href='/app/payment-entry/{pe.name}'>{pe.name}</a> created for transport charges")
+
+    frappe.msgprint(f"Payment Entry {pe.name} created (Draft) for transport charges of {total_amount}")
 
 def create_delivery_rate_entry_journal_entry(doc):
     """Create Journal Entry for delivery rate entry table based on payment mode"""
@@ -527,29 +520,31 @@ def create_delivery_rate_entry_journal_entry(doc):
     je.cheque_date = getdate(nowdate())
     je.user_remark = f"Delivery rate entry charges for {doc.name}"
     
-    # Check payment mode
+    # Check payment mode — Cash payments must go through Payment Entry, not Journal Entry
     if doc.custom_courier_mode_of_payment == "Cash":
-        # Cash payment: Credit Cash, Debit Courier Account
         cash_account = company_settings.default_cash_account
-        
         if not cash_account:
             frappe.throw("Please set Cash Account in Company Settings.")
-        
-        # Add debit entry (Courier Account)
-        je.append("accounts", {
-            "account": courier_account,
-            "debit_in_account_currency": total_amount,
-            "credit_in_account_currency": 0,
-            "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') and doc.custom_supply_chain_cost_center else None
+        pe = frappe.get_doc({
+            "doctype": "Payment Entry",
+            "payment_type": "Pay",
+            "company": doc.company,
+            "posting_date": getdate(nowdate()),
+            "mode_of_payment": "Cash",
+            "paid_from": cash_account,
+            "paid_to": courier_account,
+            "paid_amount": flt(total_amount),
+            "received_amount": flt(total_amount),
+            "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') and doc.custom_supply_chain_cost_center else None,
+            "remarks": f"Delivery rate entry cash charges for {doc.name}",
         })
-        
-        # Add credit entry (Cash Account)
-        je.append("accounts", {
-            "account": cash_account,
-            "debit_in_account_currency": 0,
-            "credit_in_account_currency": total_amount,
-            "cost_center": doc.custom_supply_chain_cost_center if hasattr(doc, 'custom_supply_chain_cost_center') and doc.custom_supply_chain_cost_center else None
-        })
+        if courier_party:
+            pe.party_type = "Supplier"
+            pe.party = courier_party
+            pe.paid_to = company_settings.default_payable_account or courier_account
+        pe.insert()
+        frappe.msgprint(f"Payment Entry {pe.name} created (Draft) for delivery rate entry charges of {total_amount}")
+        return
     else:
         # Non-cash payment: Debit Courier Account (expense), Credit Payable Account (liability)
         payable_account = company_settings.default_payable_account
@@ -578,13 +573,13 @@ def create_delivery_rate_entry_journal_entry(doc):
         })
     
     je.insert()
-    je.submit()
+    je.db_set("workflow_state", "For Approval", update_modified=False)
     
     # Add connection from Delivery Note to Journal Entry
     delivery_note_doc = frappe.get_doc("Delivery Note", doc.name)
-    delivery_note_doc.add_comment("Info", f"Journal Entry <a href='/app/journal-entry/{je.name}'>{je.name}</a> created for delivery rate entry charges")
+    delivery_note_doc.add_comment("Info", f"Journal Entry <a href='/app/journal-entry/{je.name}'>{je.name}</a> created (Pending Approval) for delivery rate entry charges")
     
-    frappe.msgprint(f"Journal Entry {je.name} created successfully for delivery rate entry charges of {total_amount}")
+    frappe.msgprint(f"Journal Entry {je.name} created and sent For Approval for delivery rate entry charges of {total_amount}")
 
 def send_delivery_confirmation_email(doc):
     """Send delivery confirmation email to school (customer)"""

@@ -66,6 +66,7 @@ doctype_js = {
 	"Workspace": "public/js/workspace.js",
 	"Customer": "public/js/customer_school_activity.js",
 	"Donation": "public/js/donation_bank_deposit.js",
+	"Journal Entry": "public/js/accounting_controls.js",
 }
 
 # include js in page
@@ -242,11 +243,21 @@ doc_events = {
         "on_submit": "tif_customization.tif_customization.pf.pf_contribution.sync_log_from_additional_salary",
         "on_cancel": "tif_customization.tif_customization.pf.pf_contribution.cancel_log_from_additional_salary",
     },
+	"Journal Entry": {
+		"validate": "tif_customization.tif_customization.overrides.accounting_controls.validate_journal_entry",
+		"before_submit": "tif_customization.tif_customization.overrides.accounting_controls.before_submit_journal_entry",
+	},
+	"Payment Entry": {
+		"before_validate": "tif_customization.tif_customization.overrides.accounting_controls.validate_payment_entry",
+		"validate": "tif_customization.tif_customization.overrides.accounting_controls.validate_payment_entry",
+		"before_submit": "tif_customization.tif_customization.overrides.accounting_controls.before_submit_payment_entry",
+	},
 }
 
 after_migrate = [
 	"tif_customization.tif_customization.pf.setup.run_pf_setup_on_migrate",
 	"tif_customization.tif_customization.sme_kpi_policy.ensure_settings",
+	"tif_customization.tif_customization.overrides.accounting_controls.sync_accounting_controls_setup",
 ]
 
 # Scheduled Tasks

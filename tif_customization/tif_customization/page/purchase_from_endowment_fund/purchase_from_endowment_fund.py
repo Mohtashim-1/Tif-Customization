@@ -5,7 +5,7 @@ import frappe
 from frappe.utils import flt, getdate
 
 
-ENDOWMENT_DONATION_TYPES = ("Rental Income",)
+ENDOWMENT_DONATION_TYPES = ("Endowment Fund",)
 ENDOWMENT_FUND_ACCOUNT = "Endowment Fund - TIF"
 ENDOWMENT_OPENING_DATE = "2025-07-01"
 

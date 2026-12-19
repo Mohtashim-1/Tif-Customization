@@ -346,7 +346,11 @@ class BankDeposit(Document):
 			je_data["bank_deposit"] = self.name
 
 		je = frappe.get_doc(je_data)
+		je.flags.ignore_permissions = True
 		je.insert(ignore_permissions=True)
+		if frappe.get_meta("Journal Entry").has_field("workflow_state"):
+			je.db_set("workflow_state", "Approved", update_modified=False)
+			je.workflow_state = "Approved"
 		je.submit()
 		return je
 

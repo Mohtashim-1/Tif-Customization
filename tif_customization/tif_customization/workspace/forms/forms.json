@@ -112,7 +112,7 @@
    "hidden": 0,
    "is_query_report": 0,
    "label": "Accounts",
-   "link_count": 11,
+   "link_count": 15,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -223,6 +223,46 @@
    "link_count": 0,
    "link_to": "Payment Reconciliation",
    "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "General Ledger (GL)",
+   "link_count": 0,
+   "link_to": "General Ledger",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Trial Balance",
+   "link_count": 0,
+   "link_to": "Trial Balance",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Balance Sheet",
+   "link_count": 0,
+   "link_to": "Balance Sheet",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Profit & Loss Statement",
+   "link_count": 0,
+   "link_to": "Profit and Loss Statement",
+   "link_type": "Report",
    "onboard": 0,
    "type": "Link"
   },
@@ -772,6 +812,21 @@
   },
   {
    "role": "Supervisor Field Staff"
+  },
+  {
+   "role": "Accounts User"
+  },
+  {
+   "role": "Accounts Manager"
+  },
+  {
+   "role": "CFO"
+  },
+  {
+   "role": "COO"
+  },
+  {
+   "role": "Auditor"
   }
  ],
  "sequence_id": 53.0,
