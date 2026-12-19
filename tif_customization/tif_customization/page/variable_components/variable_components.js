@@ -35,6 +35,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 		constructor(page) {
 			this.page = page;
 			this._data = null;
+			this._include_special = false;
 			this._dirty = new Set();
 			this._values = {};
 			this._payroll_selected = new Set();
@@ -69,6 +70,10 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 								<label>${__("Company")}</label>
 								<select class="form-control company-filter"></select>
 							</div>
+							<label class="d-flex align-items-center mb-2">
+								<input type="checkbox" class="vc-include-special mr-2" autocomplete="off">
+								${__("Include Special Education")}
+							</label>
 						</div>
 						<div class="vc-roster-panel" style="display:none">
 							<div class="vc-roster-panel__actions">
@@ -125,6 +130,13 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 			}
 
 			bind_events() {
+				this.page.main.find(".vc-include-special").on("change", (event) => {
+					this._include_special = event.target.checked;
+					if (!this._data) return;
+					this._apply_special_filter();
+					this.update_payroll_panel();
+					this.update_roster_panel();
+				});
 				this.page.main.find(".btn-reload").on("click", () => this.confirm_reload(() => this.load_sheet()));
 				this.page.main.find(".btn-import-sheet").on("click", () => this.import_salary_sheet());
 				this.page.main.find(".btn-load-period").on("click", () => {
@@ -692,7 +704,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 
 			update_roster_panel() {
 				const roster = (this._data && this._data.roster) || {};
-				const on_sheet = roster.on_sheet || this._data?.employee_count || 0;
+				const on_sheet = this.$sheet.find(".vc-emp-row").length;
 				let msg = __("Period roster: {0} employee(s) on sheet", [on_sheet]);
 				if (roster.auto_initialized) {
 					msg += ` · ${__("auto-loaded on first open")}`;
@@ -955,6 +967,8 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				const deductions = d.deductions || [];
 				const salary_cols = d.salary_columns || [];
 				const sections = d.sections || [];
+				const side = (d.merged_run_rows || []).filter(r => flt(r.payable_amount) > 0);
+				this._merged_payments = side;
 				const locked = this._sheet_locked();
 
 				if (!earnings.length && !deductions.length) {
@@ -1029,16 +1043,33 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				let tbody = "<tbody>";
 				const total_cols = info_cols + salary_col_count + earn_cols + ded_cols + payment_cols;
 
-				if (!sections.length) {
+				if (!sections.length && !side.length) {
 					tbody += `<tr><td colspan="${total_cols}" class="vc-empty">${__("No active employees for this period.")}</td></tr>`;
 				}
 
-				const all_cols = [...earnings, ...deductions];
+				const total_row = (cls, section = "", special = "") => {
+					let html = `<tr class="section-total ${cls}" ${special} data-section="${frappe.utils.escape_html(section)}">
+						<td colspan="${info_cols}" class="text-right"><strong></strong></td>`;
+					const groups = [
+						["salary", salary_cols], ["earning", earnings], ["deduction", deductions],
+						["payment", [{ key: "net_pay" }, { key: "payable_amount" }]],
+					];
+					for (const [group, cols] of groups) {
+						for (const col of cols) {
+							html += `<td class="text-right vc-total-cell" data-total-group="${group}" data-total-key="${col.key}"><strong>—</strong></td>`;
+						}
+					}
+					return html + `<td colspan="2"></td></tr>`;
+				};
 				this._employee_salary = {};
 
 				sections.forEach((sec) => {
 					const col_span = total_cols;
-					tbody += `<tr class="section-row"><td colspan="${col_span}">${frappe.utils.escape_html(sec.label)}</td></tr>`;
+					const only_special = sec.rows?.length
+						? sec.rows.every(r => this._is_special_education(r.department))
+						: this._is_special_education(sec.label);
+					const special = only_special ? "data-special" : "";
+					tbody += `<tr class="section-row" ${special}><td colspan="${col_span}">${frappe.utils.escape_html(sec.label)}</td></tr>`;
 
 					if (sec.header_only && !(sec.rows || []).length) {
 						return;
@@ -1048,6 +1079,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						const sal = row.salary || {};
 						this._employee_salary[row.employee] = sal;
 						const pay = row.payment || {};
+						const saved = locked && row.saved_payable != null ? flt(row.saved_payable) : "";
 						const sec_id = frappe.utils.escape_html(sec.label);
 						const can_payroll = eligible.has(row.employee);
 						const checked = this._payroll_selected.has(row.employee);
@@ -1065,7 +1097,8 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 							? ` <a href="/app/salary-slip/${encodeURIComponent(slip)}" title="${__("Open Salary Slip")}" class="vc-slip-link">↗</a>`
 							: "";
 						tbody += `<tr class="vc-emp-row${row_class}" data-employee="${frappe.utils.escape_html(row.employee)}"
-							data-section="${sec_id}"
+							${this._is_special_education(row.department) ? "data-special" : ""}
+							data-section="${sec_id}" data-saved-payable="${saved}"
 							data-payroll-eligible="${can_payroll ? 1 : 0}"
 							data-default-bank="${frappe.utils.escape_html(row.default_bank_name || "")}"
 							data-department="${frappe.utils.escape_html(row.department || __("No Department"))}"
@@ -1210,7 +1243,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 									data-employee="${frappe.utils.escape_html(row.employee)}"
 									value=""
 									readonly tabindex="-1"
-									title="${__("Auto-calculated: Gross Pay minus deductions (same as Net Pay)")}"
+									title="${saved !== "" ? __("Saved payable for this period") : __("Auto-calculated from net pay")}"
 									${locked ? "readonly" : ""} />
 							</td>
 							<td class="text-center vc-payment-cell">
@@ -1224,41 +1257,16 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						tbody += `</tr>`;
 					});
 
-					if ((sec.rows || []).length) {
-						tbody += `<tr class="section-total vc-sec-total" data-section="${frappe.utils.escape_html(sec.label)}">
-							<td colspan="${info_cols}" class="text-right"><strong>${__("Section Total")}</strong></td>`;
-						salary_cols.forEach((col) => {
-							tbody += `<td class="text-right vc-total-cell" data-total-group="salary" data-total-key="${col.key}"><strong>—</strong></td>`;
-						});
-						earnings.forEach((col) => {
-							tbody += `<td class="text-right vc-total-cell" data-total-group="earning" data-total-key="${col.key}"><strong>${this.fmt(0)}</strong></td>`;
-						});
-						deductions.forEach((col) => {
-							tbody += `<td class="text-right vc-total-cell" data-total-group="deduction" data-total-key="${col.key}"><strong>${this.fmt(0)}</strong></td>`;
-						});
-						tbody += `<td class="text-right vc-total-cell" data-total-group="payment" data-total-key="net_pay"><strong>—</strong></td>
-							<td class="text-right vc-total-cell" data-total-group="payment" data-total-key="payable_amount"><strong>—</strong></td>
-							<td colspan="2" class="vc-payment-cell"></td>`;
-						tbody += `</tr>`;
-					}
+					if ((sec.rows || []).length) tbody += total_row("vc-sec-total", sec.label, special);
 				});
 
-				if (sections.some((s) => (s.rows || []).length)) {
-					tbody += `<tr class="section-total vc-grand-total" style="background:#fff2cc!important">
-						<td colspan="${info_cols}" class="text-right"><strong>${__("Grand Total")}</strong></td>`;
-					salary_cols.forEach((col) => {
-						tbody += `<td class="text-right vc-total-cell" data-total-group="salary" data-total-key="${col.key}"><strong>—</strong></td>`;
-					});
-					earnings.forEach((col) => {
-						tbody += `<td class="text-right vc-total-cell" data-total-group="earning" data-total-key="${col.key}"><strong>${this.fmt(0)}</strong></td>`;
-					});
-					deductions.forEach((col) => {
-						tbody += `<td class="text-right vc-total-cell" data-total-group="deduction" data-total-key="${col.key}"><strong>${this.fmt(0)}</strong></td>`;
-					});
-					tbody += `<td class="text-right vc-total-cell" data-total-group="payment" data-total-key="net_pay"><strong>—</strong></td>
-						<td class="text-right vc-total-cell" data-total-group="payment" data-total-key="payable_amount"><strong>—</strong></td>
-						<td colspan="2"></td>`;
-					tbody += `</tr>`;
+				if (side.length) {
+					const special = side.every(r => this._is_special_education(r.department)) ? "data-special" : "";
+					tbody += this._render_side_rows(side, info_cols, total_cols, special);
+					tbody += total_row("vc-side-total", "", special);
+				}
+				if (side.length || sections.some((s) => (s.rows || []).length)) {
+					tbody += total_row("vc-grand-total");
 				}
 
 				tbody += "</tbody>";
@@ -1270,7 +1278,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					<div class="vc-head">
 						<div class="org-name">${frappe.utils.escape_html(d.title || "")}</div>
 						<div class="sheet-title">${frappe.utils.escape_html(d.subtitle || "")}</div>
-						<div class="sheet-sub">${frappe.utils.escape_html(d.company || "")} · ${frappe.utils.escape_html(d.period_label || "")} · ${d.employee_count || 0} ${__("employees")} · ${__("Gross from Salary Structure Assignment + variable entries (live preview)")}</div>
+						<div class="sheet-sub">${frappe.utils.escape_html(d.company || "")} · ${frappe.utils.escape_html(d.period_label || "")} · <strong class="vc-paid-count"></strong> · ${locked ? __("Saved payables where available. Net Pay shows the current calculation.") : __("Live preview")}</div>
 					</div>
 					${bank_datalist}
 					<table class="vc-table${sheet_locked}">${thead}${tbody}</table>
@@ -1310,6 +1318,14 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 							self._remove_selected.delete(emp);
 						}
 					});
+				});
+
+				this.$sheet.find(".vc-side-select-all, .vc-side-cb").on("change", function () {
+					if ($(this).hasClass("vc-side-select-all")) {
+						self.$sheet.find(".vc-side-cb").prop("checked", this.checked);
+					}
+					self.sync_payroll_select_all();
+					self.recalc_totals();
 				});
 
 				this.$sheet.find(".vc-payroll-cb").on("change", function () {
@@ -1369,11 +1385,26 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					self.update_save_state();
 				});
 
-				this.$sheet.on("change input", ".vc-payment-bank:not(.is-bank-off)", function () {
+				this.$sheet.off(".vcBank").on("change.vcBank input.vcBank", ".vc-payment-bank:not(.is-bank-off)", function () {
+					self.recalc_totals();
 					self._payment_dirty = true;
 					self.update_save_state();
 				});
 
+				// Keep the original nodes so switching the filter preserves edits and checkboxes.
+				this._sheet_rows = this.$sheet.find("tbody > tr");
+				this._apply_special_filter();
+			}
+
+			_apply_special_filter() {
+				if (!this._sheet_rows) return;
+				const $rows = this._sheet_rows.detach();
+				const $visible = this._include_special ? $rows : $rows.filter((_, row) => !row.hasAttribute("data-special"));
+				this.$sheet.find("table.vc-table > tbody").append($visible);
+				$visible.filter(".vc-emp-row, .vc-side-row").each((i, row) => {
+					$(row).find(".col-sticky").text(i + 1);
+				});
+				this.sync_remove_select_all();
 				this.sync_payroll_select_all();
 				this.recalc_totals();
 			}
@@ -1440,7 +1471,8 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 			}
 
 			row_payable_amount($tr, projectedNet, for_payroll_summary) {
-				const amount = Math.max(0, projectedNet);
+				const saved = $tr.attr("data-saved-payable");
+				const amount = saved ? flt(saved) : Math.max(0, projectedNet);
 				if (for_payroll_summary) {
 					const included = $tr.find(".vc-payroll-cb").is(":checked");
 					return included ? amount : 0;
@@ -1748,6 +1780,12 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					return;
 				}
 
+				const payment_total = `<tfoot><tr>
+					<th scope="row">${__("Total")}</th>
+					<th class="text-right">${s.total_headcount}</th>
+					<th class="text-right">${this.fmt_plain(s.total_amount)}</th>
+				</tr></tfoot>`;
+
 				let by_bank_rows = "";
 				(s.by_bank || []).forEach((row) => {
 					by_bank_rows += `<tr>
@@ -1766,24 +1804,29 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					</tr>`;
 				});
 
+				const groups = [__("Main staff {0}", [s.sheet_headcount])];
+				if (s.side_headcount) groups.push(`${frappe.utils.escape_html(s.side_run)} ${s.side_headcount}`);
+				if (s.sp_headcount) groups.push(__("Special Education {0}", [s.sp_headcount]));
 				this.$payment_summary.html(`
-					<h4>${__("Salary Payment Summary")} <span class="text-muted">(${__("included in payroll only")})</span></h4>
+					<h4>${__("Salary Payment Summary")} <span class="text-muted">(${__("selected employees")})</span></h4>
+					${groups.length > 1 ? `<div class="text-muted vc-summary-recon">${groups.join(" + ")} = ${__("{0} employees", [s.total_headcount])}</div>` : ""}
+					${this._special_note(s)}
 					<div class="vc-payment-summary__cards">
 						<div class="vc-summary-card">
-							<div class="vc-summary-card__label">${__("Total paid headcount")}</div>
+							<div class="vc-summary-card__label">${__("Total headcount")}</div>
 							<div class="vc-summary-card__value">${s.total_headcount || 0}</div>
 						</div>
 						<div class="vc-summary-card vc-summary-card--amount">
 							<div class="vc-summary-card__label">${__("Total payable amount")}</div>
 							<div class="vc-summary-card__value">${this.fmt_plain(s.total_amount)}</div>
 						</div>
-						<div class="vc-summary-card" title="${__("Income tax already deducted from staff salaries (paid to FBR)")}">
-							<div class="vc-summary-card__label">${__("Tax deducted")}</div>
+						<div class="vc-summary-card" title="${__("Income tax in the component calculations")}">
+							<div class="vc-summary-card__label">${__("Calculated tax")}</div>
 							<div class="vc-summary-card__value">${this.fmt_plain(s.total_tax || 0)}</div>
 						</div>
 						<div class="vc-summary-card vc-summary-card--amount" title="${__("Net pay + tax. Compare this with the Excel salary sheet total.")}">
 							<div class="vc-summary-card__label">${__("Net + Tax (as Excel)")}</div>
-							<div class="vc-summary-card__value">${this.fmt_plain(flt(s.total_amount) + flt(s.total_tax))}</div>
+							<div class="vc-summary-card__value">${this.fmt_plain(flt(s.calculated_net) + flt(s.total_tax))}</div>
 						</div>
 					</div>
 					<div class="vc-payment-summary__tables">
@@ -1792,6 +1835,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 							<table class="table table-bordered table-sm vc-summary-table">
 								<thead><tr><th>${__("Mode")}</th><th class="text-right">${__("Headcount")}</th><th class="text-right">${__("Amount")}</th></tr></thead>
 								<tbody>${by_mode_rows || `<tr><td colspan="3" class="text-muted">${__("No data")}</td></tr>`}</tbody>
+								${payment_total}
 							</table>
 						</div>
 						<div class="vc-summary-table-wrap">
@@ -1799,10 +1843,46 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 							<table class="table table-bordered table-sm vc-summary-table">
 								<thead><tr><th>${__("Bank / Cheque")}</th><th class="text-right">${__("Headcount")}</th><th class="text-right">${__("Amount")}</th></tr></thead>
 								<tbody>${by_bank_rows || `<tr><td colspan="3" class="text-muted">${__("No data")}</td></tr>`}</tbody>
+								${payment_total}
 							</table>
 						</div>
 					</div>
 				`);
+			}
+
+			// Report-only checkboxes must stay outside the main payroll selection and save selectors.
+			_render_side_rows(rows, info_cols, total_cols, special) {
+				const esc = frappe.utils.escape_html;
+				const d = this._data;
+				const label = esc(rows[0].run || __("Field Officers"));
+				let html = `<tr class="section-row" ${special}><td colspan="${total_cols}"><label class="mb-0">
+					<input type="checkbox" class="vc-side-select-all" checked> ${label}
+				</label> · <span class="vc-side-count"></span> · ${__("Selection affects this report only. Edit payments in their own period.")}</td></tr>`;
+				const money = v => `<td class="text-right">${this.fmt_plain(v)}</td>`;
+				rows.forEach((r, i) => {
+					const salary = this._side_salary(r);
+					html += `<tr class="vc-side-row vc-row-included" data-payment-index="${i}" ${this._is_special_education(r.department) ? "data-special" : ""}>
+						${info_cols === 7 ? '<td class="col-sticky-remove"></td>' : ""}
+						<td class="text-center col-payroll col-sticky-payroll">
+							<input type="checkbox" class="vc-side-cb" checked
+								aria-label="${esc(__("Include {0} in this report", [r.employee_name || r.employee]))}" />
+						</td>
+						<td class="text-center col-sticky">${cint(d.employee_count) + i + 1}</td><td></td>
+						<td class="col-name col-sticky-2"><strong>${esc(r.employee_name || r.employee)}</strong><br>${esc(r.employee)}</td>
+						<td class="col-desig">${esc(r.designation || "")}</td><td title="${esc(r.department || "")}">${esc((r.department || "").slice(0, 12))}</td>`;
+					for (const col of d.salary_columns) {
+						html += col.key === "payment_days" ? `<td class="text-right">${flt(r.days)}</td>` : money(salary[col.key]);
+					}
+					for (const col of [...d.earnings, ...d.deductions]) html += money(r.amounts?.[col.key]);
+					html += `${money(r.projected_net_pay)}${money(r.payable_amount)}
+						<td>${esc(r.payment_mode || "Cheque")}</td><td>${esc(r.payment_mode === "Bank" ? r.bank_name || "" : "")}</td></tr>`;
+				});
+				return html;
+			}
+
+			_side_salary(r) {
+				return { gross_pay: r.projected_gross_pay, total_deduction: r.projected_total_deduction,
+					arrear_2: r.amounts?.arrear_2, perm_gross: r.perm_gross, contract_gross: r.contract_gross };
 			}
 
 			render_payroll_register_summary(summary) {
@@ -1820,14 +1900,16 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				});
 
 				const month_kpis = this._get_month_kpis_for_display(s);
-				// Payroll register = main staff + Field Officers (same as payroll-portal); Special Education shown apart
+				// Show the components of the selected total.
 				let breakdown_html = "";
+				if (s.side_headcount || s.sp_headcount) {
+					breakdown_html += `<span>${__("Main staff")} <strong>${s.sheet_headcount}</strong> · <strong>${this.fmt_plain(s.sheet_amount)}</strong></span>`;
+				}
 				if (s.side_headcount) {
-					breakdown_html += `<span title="${__("Employees on this sheet")}">${__("This sheet")} <strong>${s.sheet_headcount}</strong> · <strong>${this.fmt_plain(s.sheet_amount)}</strong></span>`;
 					breakdown_html += `<span title="${__("Saved payments of the {0} run for this month", [s.side_run])}">${frappe.utils.escape_html(s.side_run)} <strong>${s.side_headcount}</strong> · <strong>${this.fmt_plain(s.side_amount)}</strong></span>`;
 				}
 				if (s.sp_headcount) {
-					breakdown_html += `<span title="${__("Special Education is a separate payroll (not in the totals above)")}">${__("Special Education (separate)")} <strong>${s.sp_headcount}</strong> · <strong>${this.fmt_plain(s.sp_amount)}</strong></span>`;
+					breakdown_html += `<span>${__("Special Education")} <strong>${s.sp_headcount}</strong> · <strong>${this.fmt_plain(s.sp_amount)}</strong></span>`;
 				}
 				let month_kpi_html = "";
 				if (month_kpis.length) {
@@ -1861,6 +1943,10 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				const dept_kpi_html = this._render_department_kpi_cards(departments);
 
 				this.$payroll_register_summary.html(`
+					${Math.abs(s.difference) >= 0.005 ? `<div class="alert alert-warning">${__(
+						"Saved payables differ from calculated net pay by {0}. Review the Net Pay and Payable Amount columns before approval or finalization.",
+						[this.fmt_plain(Math.abs(s.difference))]
+					)}</div>` : ""}
 					<div class="vc-payroll-register-summary__head">
 						<div>
 							<h4>${__("Payroll Register")}</h4>
@@ -1872,31 +1958,34 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 							${breakdown_html}
 						</div>
 					</div>
+					${this._special_note(s)}
 					${month_kpi_html}
 					${dept_kpi_html}
 					${this._render_department_type_chart(departments)}
 				`);
 			}
 
+			_special_note(s) {
+				if (!s.sp_calculated) return "";
+				return `<div class="text-muted">${__("Includes {0} in calculated Special Education pay without saved payment entries.", [this.fmt_plain(s.sp_calculated)])}</div>`;
+			}
+
 			_is_special_education(label) {
 				return /special\s*(education|child)|sp\.ed/i.test(label || "");
 			}
 
-			// Payroll register = main staff + Field Officers (Special Education is a separate payroll, as in payroll-portal)
+			// Each visible payment belongs to one group and contributes once to every breakdown.
 			_add_to_register_summary(summary, { department, employment_type, mode, bank, amount, tax, side_run }) {
-				if (side_run) {
+				if (this._is_special_education(department)) {
+					summary.sp_headcount += 1;
+					summary.sp_amount += amount;
+				} else if (side_run) {
 					summary.side_headcount += 1;
 					summary.side_amount += amount;
 					summary.side_run = side_run;
 				} else {
 					summary.sheet_headcount += 1;
 					summary.sheet_amount += amount;
-				}
-				if (this._is_special_education(department)) {
-					summary.sp_headcount += 1;
-					summary.sp_amount += amount;
-					summary.sp_tax += tax || 0;
-					return;
 				}
 				summary.total_headcount += 1;
 				summary.total_amount += amount;
@@ -2029,9 +2118,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				const raw = (this._data && this._data.month_kpis) || [];
 				const start = this._data && this._data.start_date;
 				const end = this._data && this._data.end_date;
-				// summary is already main staff + Field Officers, without Special Education (as payroll-portal)
-				const sp_hc = (summary && summary.sp_headcount) || 0;
-				const side_merged = ((summary && summary.side_headcount) || 0) > 0;
+				const side_merged = this._data.segment !== "field_officer";
 				const live_hc = (summary && summary.total_headcount) || 0;
 				const live_amt = (summary && summary.total_amount) || 0;
 
@@ -2049,16 +2136,18 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					let amount = 0;
 					parts.forEach((p) => {
 						const live = part_is_current(p);
-						if (!live && is_current && side_merged) return; // already inside the live summary
+						if (!live && is_current) return; // The active card must match the open register.
 						headcount += live ? live_hc : p.headcount || 0;
 						amount += live ? live_amt : p.amount || 0;
+						if (!live && this._include_special) {
+							headcount += cint(p.sp_headcount);
+							amount += flt(p.sp_amount);
+						}
 					});
-					const extra = parts
+					const notes = (is_current && !side_merged ? [] : parts)
 						.filter((p) => p.label && p.label !== __("Main payroll") && parts.length > 1)
 						.map((p) => __("incl. {0}: {1}", [p.label, part_is_current(p) ? live_hc : (is_current && side_merged ? summary.side_headcount : p.headcount || 0)]))
 						.join(" · ");
-					const sp_note = is_current && sp_hc ? __("excl. Special Education: {0}", [sp_hc]) : "";
-					const notes = [extra, sp_note].filter(Boolean).join(" · ");
 					return {
 						...m,
 						is_current,
@@ -2087,7 +2176,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 			}
 
 			get_selected_payroll_employees() {
-				return [...this._payroll_selected];
+				return this.get_checked_employee_ids();
 			}
 
 			set_all_payroll_checkboxes(checked) {
@@ -2103,24 +2192,30 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						self._payroll_selected.delete(emp);
 					}
 				});
-				this.$sheet.find(".vc-payroll-select-all").prop("checked", checked);
+				this.$sheet.find(".vc-side-cb").prop("checked", checked);
+				this.sync_payroll_select_all();
 				this.update_payroll_panel();
+				this.recalc_totals();
 			}
 
 			sync_payroll_select_all() {
-				const $eligible = this.$sheet.find(".vc-payroll-cb:not(:disabled)");
-				if (!$eligible.length) {
-					this.$sheet.find(".vc-payroll-select-all").prop("checked", false);
-					return;
-				}
-				const all = $eligible.length === $eligible.filter(":checked").length;
-				this.$sheet.find(".vc-payroll-select-all").prop("checked", all);
+				const sync = (selector, $items) => {
+					const count = $items.filter(":checked").length;
+					this.$sheet.find(selector)
+						.prop("checked", count > 0 && count === $items.length)
+						.prop("indeterminate", count > 0 && count < $items.length);
+					return count;
+				};
+				const $side = this.$sheet.find(".vc-side-cb");
+				const selected = sync(".vc-side-select-all", $side);
+				this.$sheet.find(".vc-side-count").text(__("{0} of {1} selected", [selected, $side.length]));
+				sync(".vc-payroll-select-all", this.$sheet.find(".vc-payroll-cb:not(:disabled), .vc-side-cb"));
 			}
 
 			update_payroll_panel() {
 				const info = (this._data && this._data.payroll_info) || {};
 				const selected = this.get_selected_payroll_employees().length;
-				const eligible = ((this._data && this._data.payroll_eligible) || []).length;
+				const eligible = this.$sheet.find(".vc-emp-row[data-payroll-eligible='1']").length;
 				let status = "";
 
 				if (info.payroll_entry) {
@@ -2143,7 +2238,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 
 				this.$payroll_status.html(status);
 				this.$payroll_count.text(
-					__("{0} of {1} eligible employees selected for payroll", [selected, eligible]),
+					__("{0} of {1} eligible employees selected in this run", [selected, eligible]),
 				);
 
 				const pe_submitted = cint(info.payroll_entry_docstatus) === 1;
@@ -2241,9 +2336,17 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 
 				const empty_payment = { net_pay: 0, payable_amount: 0 };
 				const section_acc = {};
-				const grand_salary = { ...empty_salary };
-				const grand_var = { ...empty_var };
-				const grand_payment = { ...empty_payment };
+				const new_totals = () => ({
+					salary: { ...empty_salary }, var: { ...empty_var }, payment: { ...empty_payment }, count: 0,
+				});
+				const grand = new_totals();
+				const add = (acc, salary, amounts, net, payable) => {
+					acc.count++;
+					for (const key of Object.keys(empty_salary)) acc.salary[key] += flt(salary[key]);
+					for (const key of Object.keys(empty_var)) acc.var[key] += flt(amounts[key]);
+					acc.payment.net_pay += flt(net);
+					acc.payment.payable_amount += payable;
+				};
 				const summary = {
 					sheet_headcount: 0,
 					sheet_amount: 0,
@@ -2252,7 +2355,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					side_run: "",
 					sp_headcount: 0,
 					sp_amount: 0,
-					sp_tax: 0,
+					sp_calculated: 0,
 					total_headcount: 0,
 					total_amount: 0,
 					total_tax: 0,
@@ -2265,14 +2368,7 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 				this.$sheet.find("tbody tr.vc-emp-row").each(function () {
 					const $tr = $(this);
 					const section = $tr.data("section");
-					if (!section_acc[section]) {
-						section_acc[section] = {
-							salary: { ...empty_salary },
-							var: { ...empty_var },
-							payment: { ...empty_payment },
-						};
-					}
-					const acc = section_acc[section];
+					const acc = section_acc[section] ||= new_totals();
 
 					const slipNet = flt($tr.attr("data-slip-net"));
 					const { baseGross, arrear2, earn, grossPay, projectedGross, projectedDed, projectedNet } =
@@ -2295,64 +2391,45 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						.attr("title", net_title);
 
 					$tr.toggleClass("vc-row-included", included);
-					$tr.find(".vc-payable-input").toggleClass("is-active", included);
+					$tr.find(".vc-payable-input").toggleClass("is-active", included)
+						.toggleClass("text-danger", included && Math.abs(payable - projectedNet) >= 0.005);
 					self.update_payable_input($tr, projectedNet);
 
-					acc.salary.gross_pay += grossPay;
-					if (acc.salary.arrear_2 != null) {
-						acc.salary.arrear_2 += arrear2;
-					}
-					acc.salary.total_deduction += projectedDed;
-					grand_salary.gross_pay += grossPay;
-					if (grand_salary.arrear_2 != null) {
-						grand_salary.arrear_2 += arrear2;
-					}
-					grand_salary.total_deduction += projectedDed;
-
-					if (included) {
-						acc.payment.net_pay += projectedNet;
-						acc.payment.payable_amount += payable;
-						grand_payment.net_pay += projectedNet;
-						grand_payment.payable_amount += payable;
-
-						if (payable > 0) {
-							const mode = $tr.find(".vc-payment-mode").val() || "Cheque";
-							self._add_to_register_summary(summary, {
-								department: $tr.attr("data-department") || __("No Department"),
-								employment_type: $tr.attr("data-employment-type"),
-								mode,
-								bank: mode === "Bank" ? $tr.find(".vc-payment-bank").val() || __("Not set") : __("Cheque"),
-								amount: payable,
-								tax: flt($tr.find('input[data-key="tax"]').val()),
-							});
+					if (payable > 0) {
+						const department = $tr.attr("data-department") || __("No Department");
+						const mode = $tr.find(".vc-payment-mode").val() || "Cheque";
+						const amounts = {};
+						for (const key of Object.keys(empty_var)) {
+							amounts[key] = flt($tr.find(`input[data-key="${key}"]`).val());
 						}
+						const salary = { gross_pay: grossPay, arrear_2: arrear2, total_deduction: projectedDed };
+						add(acc, salary, amounts, projectedNet, payable);
+						add(grand, salary, amounts, projectedNet, payable);
+						if (self._is_special_education(department) && !$tr.attr("data-saved-payable")) {
+							summary.sp_calculated += payable;
+						}
+						self._add_to_register_summary(summary, {
+							department, employment_type: $tr.attr("data-employment-type"), mode,
+							bank: mode === "Bank" ? $tr.find(".vc-payment-bank").val() || __("Not set") : __("Cheque"),
+							amount: payable, tax: amounts.tax || 0,
+						});
 					}
-
-					earnings.forEach((col) => {
-						const v = flt($tr.find(`input[data-key="${col.key}"]`).val());
-						acc.var[col.key] += v;
-						grand_var[col.key] += v;
-					});
-					deductions.forEach((col) => {
-						const v = flt($tr.find(`input[data-key="${col.key}"]`).val());
-						acc.var[col.key] += v;
-						grand_var[col.key] += v;
-					});
 
 					$tr.find("input.vc-input").each(function () {
 						$(this).toggleClass("has-value", flt($(this).val()) > 0);
 					});
 				});
 
-				summary.by_mode = Object.values(summary.by_mode).sort((a, b) =>
-					a.label.localeCompare(b.label),
-				);
-				summary.by_bank = Object.values(summary.by_bank).sort((a, b) =>
-					a.label.localeCompare(b.label),
-				);
 				// Add saved Field Officers payments of the same month (as payroll-portal does)
-				const side_rows = (this._data && this._data.merged_run_rows) || [];
-				side_rows.forEach((r) => {
+				const side_total = new_totals();
+				this.$sheet.find(".vc-side-row").each((_, row) => {
+					const included = row.querySelector(".vc-side-cb").checked;
+					row.classList.toggle("vc-row-included", included);
+					if (!included) return;
+					const r = this._merged_payments[row.dataset.paymentIndex];
+					for (const acc of [side_total, grand]) {
+						add(acc, this._side_salary(r), r.amounts || {}, r.projected_net_pay, flt(r.payable_amount));
+					}
 					const mode = r.payment_mode || "Cheque";
 					this._add_to_register_summary(summary, {
 						department: r.department || __("No Department"),
@@ -2360,13 +2437,21 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 						mode,
 						bank: mode === "Bank" ? r.bank_name || __("Not set") : __("Cheque"),
 						amount: flt(r.payable_amount),
-						tax: 0,
-						side_run: r.run,
+						tax: flt(r.amounts?.tax),
+						side_run: r.run || __("Field Officers"),
 					});
 				});
+				summary.by_mode = Object.values(summary.by_mode).sort((a, b) =>
+					a.label.localeCompare(b.label),
+				);
+				summary.by_bank = Object.values(summary.by_bank).sort((a, b) =>
+					a.label.localeCompare(b.label),
+				);
 				summary.by_department = Object.values(summary.by_department).sort((a, b) =>
 					a.label.localeCompare(b.label),
 				);
+				summary.calculated_net = grand.payment.net_pay;
+				summary.difference = summary.total_amount - summary.calculated_net;
 				this.render_payroll_register_summary(summary);
 				this.render_payment_summary(summary);
 
@@ -2377,43 +2462,24 @@ frappe.pages["variable-components"].on_page_load = function (wrapper) {
 					return self.fmt_plain(val);
 				};
 
+				const paid = __("{0} employees · {1} payable", [summary.total_headcount, this.fmt_plain(summary.total_amount)]);
+				this.$sheet.find(".vc-paid-count").text(paid);
+				const render_total = ($row, acc, title) => {
+					$row.find("td:first strong").text(title);
+					$row.find("[data-total-group]").each(function () {
+						const key = $(this).data("total-key");
+						const group = $(this).data("total-group");
+						const value = group === "salary" ? fmt_salary(key, acc.salary[key])
+							: self.fmt_plain(group === "payment" ? acc.payment[key] : acc.var[key]);
+						$(this).find("strong").text(value);
+					});
+				};
 				this.$sheet.find("tbody tr.vc-sec-total").each(function () {
-					const $row = $(this);
-					const section = $row.data("section");
-					const acc = section_acc[section] || {
-						salary: empty_salary,
-						var: empty_var,
-						payment: empty_payment,
-					};
-					$row.find('[data-total-group="salary"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${fmt_salary(key, acc.salary[key])}</strong>`);
-					});
-					$row.find('[data-total-group="earning"], [data-total-group="deduction"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${self.fmt_plain(acc.var[key] || 0)}</strong>`);
-					});
-					$row.find('[data-total-group="payment"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${self.fmt_plain((acc.payment || {})[key] || 0)}</strong>`);
-					});
+					const acc = section_acc[$(this).data("section")] || new_totals();
+					render_total($(this), acc, __("Section Total · {0}", [acc.count]));
 				});
-
-				this.$sheet.find("tbody tr.vc-grand-total").each(function () {
-					const $row = $(this);
-					$row.find('[data-total-group="salary"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${fmt_salary(key, grand_salary[key])}</strong>`);
-					});
-					$row.find('[data-total-group="earning"], [data-total-group="deduction"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${self.fmt_plain(grand_var[key] || 0)}</strong>`);
-					});
-					$row.find('[data-total-group="payment"]').each(function () {
-						const key = $(this).data("total-key");
-						$(this).html(`<strong>${self.fmt_plain(grand_payment[key] || 0)}</strong>`);
-					});
-				});
+				render_total(this.$sheet.find(".vc-side-total"), side_total, __("Section Total · {0}", [side_total.count]));
+				render_total(this.$sheet.find(".vc-grand-total"), grand, `${__("Grand Total")} · ${paid}`);
 			}
 
 			collect_entries() {

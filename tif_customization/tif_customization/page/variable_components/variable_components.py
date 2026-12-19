@@ -424,49 +424,8 @@ def _notify_submitter_decision(period_status, approved, reason=None):
 		frappe.log_error(frappe.get_traceback(), "Variable Components decision notify")
 
 
-@frappe.whitelist()
-def get_variable_sheet_data(month=None, year=None, company=None, start_date=None, end_date=None):
-	"""Grid data: roster sections, employees, existing Additional Salary amounts."""
-	earnings, deductions = resolve_component_names()
-	if not earnings and not deductions:
-		frappe.throw(_("No variable salary components found. Run PF Setup or create salary components first."))
-
-	start_date, end_date = _resolve_period_dates(month, year, start_date, end_date)
-	company = company or frappe.defaults.get_global_default("company")
-	payroll_date = getdate(end_date)
-	end = getdate(end_date)
-	month_label = f"{calendar.month_name[end.month]} {end.year}"
-
-	roster_meta = ensure_period_roster(company, start_date, end_date)
-	employee_ids = get_included_employee_ids(company, start_date, end_date)
-
-	slip_employees = frappe.get_all(
-		"Salary Slip",
-		filters={
-			"start_date": start_date,
-			"end_date": end_date,
-			"docstatus": ["<", 2],
-			**({"company": company} if company else {}),
-		},
-		pluck="employee",
-	)
-	# Keep slip employees on sheet unless explicitly removed via roster
-	excluded_ids = set(get_excluded_employee_ids(company, start_date, end_date))
-	if excluded_ids:
-		slip_employees = [e for e in (slip_employees or []) if e not in excluded_ids]
-	employee_ids = scoped_payroll_ids(company, start_date, end_date, set(employee_ids) | set(slip_employees or []))
-
-	if not employee_ids:
-		return _empty_response(
-			month_label,
-			start_date,
-			end_date,
-			company,
-			earnings,
-			deductions,
-			roster_meta=roster_meta,
-		)
-
+def _period_employee_rows(company, start_date, end_date, employee_ids, earnings, deductions):
+	"""Build component previews using each run's own attendance and salary dates."""
 	# Include roster employees even if Inactive/Left so import issues stay visible on the sheet.
 	emp_filters = {"name": ["in", employee_ids]}
 	if company:
@@ -498,7 +457,6 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 	attendance_map = attendance_by_employee(employees, end_date)
 
 	payment_by_emp = _payment_details_by_employee(company, start_date, end_date, employees)
-	bank_options = _get_bank_options(employees)
 
 	arrear_2_col = resolve_arrear_2_column()
 	component_names = [c["component"] for c in earnings + deductions]
@@ -571,7 +529,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 		amounts["pf"] = compute_pf_deduction_amount(
 			emp.name, gross_pay, assigned_base=0 if activity is not None else base_gross
 		)
-		amounts["tax"] = _tax_amount_for_employee(emp, amounts, ads_doc_by_emp.get(emp.name, {}))
+		amounts["tax"] = _tax_amount_for_employee(emp, amounts, bool(ads_doc_by_emp.get(emp.name, {}).get("tax")))
 
 		totals = _compute_variable_row_totals(salary_row, amounts, earning_keys, deduction_keys)
 
@@ -579,7 +537,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 		default_bank = (emp.bank_name or "").strip()
 		default_mode = "Bank" if default_bank else "Cheque"
 		saved_payment = payment_by_emp.get(emp.name) or {}
-		issue = employee_payroll_block_reason(emp, payroll_date)
+		issue = employee_payroll_block_reason(emp, getdate(end_date))
 		payable = totals["net_pay"]
 		if saved_payment.get("payable_amount") not in (None, ""):
 			payable = flt(saved_payment.get("payable_amount"))
@@ -613,6 +571,7 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 				"projected_gross_pay": totals["gross_pay"],
 				"projected_total_deduction": totals["total_deduction"],
 				"projected_net_pay": payable if issue else totals["net_pay"],
+				"saved_payable": saved_payment.get("payable_amount"),
 				"payment": {
 					"payment_mode": saved_payment.get("payment_mode") or default_mode,
 					"bank_name": saved_payment.get("bank_name") or default_bank,
@@ -620,6 +579,56 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 				},
 			}
 		)
+
+	return employees, rows
+
+
+@frappe.whitelist()
+def get_variable_sheet_data(month=None, year=None, company=None, start_date=None, end_date=None):
+	"""Grid data: roster sections, employees, existing Additional Salary amounts."""
+	earnings, deductions = resolve_component_names()
+	if not earnings and not deductions:
+		frappe.throw(_("No variable salary components found. Run PF Setup or create salary components first."))
+
+	start_date, end_date = _resolve_period_dates(month, year, start_date, end_date)
+	company = company or frappe.defaults.get_global_default("company")
+	payroll_date = getdate(end_date)
+	end = getdate(end_date)
+	month_label = f"{calendar.month_name[end.month]} {end.year}"
+
+	roster_meta = ensure_period_roster(company, start_date, end_date)
+	employee_ids = get_included_employee_ids(company, start_date, end_date)
+
+	slip_employees = frappe.get_all(
+		"Salary Slip",
+		filters={
+			"start_date": start_date,
+			"end_date": end_date,
+			"docstatus": ["<", 2],
+			**({"company": company} if company else {}),
+		},
+		pluck="employee",
+	)
+	# Keep slip employees on sheet unless explicitly removed via roster
+	excluded_ids = set(get_excluded_employee_ids(company, start_date, end_date))
+	if excluded_ids:
+		slip_employees = [e for e in (slip_employees or []) if e not in excluded_ids]
+	employee_ids = scoped_payroll_ids(company, start_date, end_date, set(employee_ids) | set(slip_employees or []))
+
+	if not employee_ids:
+		return _empty_response(
+			month_label,
+			start_date,
+			end_date,
+			company,
+			earnings,
+			deductions,
+			roster_meta=roster_meta,
+		)
+
+	employees, rows = _period_employee_rows(company, start_date, end_date, employee_ids, earnings, deductions)
+	bank_options = _get_bank_options(employees)
+	arrear_2_col = resolve_arrear_2_column()
 
 	section_rows = defaultdict(list)
 	for row in rows:
@@ -706,7 +715,8 @@ def get_variable_sheet_data(month=None, year=None, company=None, start_date=None
 
 	company_name = frappe.db.get_value("Company", company, "company_name") if company else company
 	payroll_info = _get_payroll_period_info(company, start_date, end_date)
-	payroll_eligible = _get_payroll_eligible_employees(company, start_date, end_date)
+	eligible = set(_get_payroll_eligible_employees(company, start_date, end_date))
+	payroll_eligible = [emp.name for emp in employees if emp.name in eligible]
 	period_status = get_period_status(company, start_date, end_date)
 
 	employee_issues = [
@@ -978,7 +988,7 @@ def _empty_response(month_label, start_date, end_date, company, earnings, deduct
 		"grand_totals": {},
 		"employee_count": 0,
 		"payroll_info": payroll_info,
-		"payroll_eligible": _get_payroll_eligible_employees(company, start_date, end_date),
+		"payroll_eligible": [],
 		"payment_columns": PAYMENT_COLUMNS,
 		"bank_options": _get_bank_options([]),
 		"roster": {
@@ -996,10 +1006,10 @@ def _empty_response(month_label, start_date, end_date, company, earnings, deduct
 	}
 
 
-def _tax_amount_for_employee(emp, amounts, ads_docs_by_key):
+def _tax_amount_for_employee(emp, amounts, has_period_tax):
 	"""Tax from Employee.income_tax; saved Additional Salary for this period overrides."""
 	employee_tax = flt(getattr(emp, "income_tax", None) or 0)
-	if ads_docs_by_key.get("tax"):
+	if has_period_tax:
 		return flt(amounts.get("tax"))
 	return employee_tax
 
@@ -1077,6 +1087,7 @@ def _employee_period_amounts(
 	amounts = {key: 0 for key in earning_keys + deduction_keys}
 	if arrear_2_col:
 		amounts["arrear_2"] = 0
+	has_period_tax = False
 	for row in frappe.get_all(
 		"Additional Salary",
 		filters={
@@ -1095,11 +1106,15 @@ def _employee_period_amounts(
 		if amounts.get(key) and row.docstatus != 1:
 			continue
 		amounts[key] = flt(row.amount)
+		if key == "tax":
+			has_period_tax = True
 
 	if in_flight_amounts:
 		for key, value in in_flight_amounts.items():
 			if key in amounts and value not in (None, ""):
 				amounts[key] = flt(value)
+				if key == "tax":
+					has_period_tax = True
 
 	emp = frappe.get_doc("Employee", employee)
 	slip_salary = _salary_reference_by_employee([emp], start_date, end_date, company)
@@ -1123,7 +1138,7 @@ def _employee_period_amounts(
 	amounts["pf"] = compute_pf_deduction_amount(
 		employee, gross_pay, assigned_base=0 if activity is not None else base_gross
 	)
-	amounts["tax"] = _tax_amount_for_employee(emp, amounts, {})
+	amounts["tax"] = _tax_amount_for_employee(emp, amounts, has_period_tax)
 
 	return amounts, salary_row, earning_keys, deduction_keys
 
@@ -1208,7 +1223,7 @@ def _payment_details_by_employee(company, start_date, end_date, employees):
 		out[row.employee] = {
 			"payment_mode": row.payment_mode or "Cheque",
 			"bank_name": row.bank_name or "",
-			"payable_amount": flt(row.payable_amount) or None,
+			"payable_amount": flt(row.payable_amount),
 		}
 	return out
 
@@ -1961,25 +1976,28 @@ def _payroll_register_month_kpis(company, current_start=None, current_end=None, 
 	for p in periods:
 		start = getdate(p.start_date)
 		end = getdate(p.end_date)
-		headcount = 0
-		amount = 0.0
+		headcount = sp_headcount = 0
+		amount = sp_amount = 0.0
 		if has_payment:
-			row = frappe.db.sql(
+			rows = frappe.db.sql(
 				"""
 				SELECT
-					COUNT(CASE WHEN IFNULL(payable_amount, 0) > 0 THEN 1 END) AS headcount,
-					SUM(IFNULL(payable_amount, 0)) AS amount
-				FROM `tabVariable Components Payment`
-				WHERE company = %(company)s
-				  AND start_date = %(start)s
-				  AND end_date = %(end)s
+					COUNT(*) AS headcount, SUM(p.payable_amount) AS amount,
+					LOWER(IFNULL(e.department, '')) REGEXP 'special[[:space:]]*(education|child)|sp[.]ed' AS is_special
+				FROM `tabVariable Components Payment` p
+				LEFT JOIN `tabEmployee` e ON e.name = p.employee
+				WHERE p.company = %(company)s AND p.payable_amount > 0
+				  AND p.start_date = %(start)s AND p.end_date = %(end)s
+				GROUP BY is_special
 				""",
 				{"company": company, "start": start, "end": end},
 				as_dict=True,
 			)
-			if row:
-				headcount = cint(row[0].get("headcount"))
-				amount = flt(row[0].get("amount"))
+			for row in rows:
+				if row.is_special:
+					sp_headcount, sp_amount = cint(row.headcount), flt(row.amount)
+				else:
+					headcount, amount = cint(row.headcount), flt(row.amount)
 
 		# Prefer short month label (e.g. June 2026)
 		month_name = calendar.month_name[cint(p.payroll_month)] if cint(p.payroll_month) else ""
@@ -1998,6 +2016,8 @@ def _payroll_register_month_kpis(company, current_start=None, current_end=None, 
 				"status": p.status or "Draft",
 				"headcount": headcount,
 				"amount": amount,
+				"sp_headcount": sp_headcount,
+				"sp_amount": sp_amount,
 				"is_current": str(start) == current_start and str(end) == current_end,
 				"sub_group": sub_group,
 			}
@@ -2031,6 +2051,8 @@ def _payroll_register_month_kpis(company, current_start=None, current_end=None, 
 						"status": x["status"],
 						"headcount": x["headcount"],
 						"amount": x["amount"],
+						"sp_headcount": x["sp_headcount"],
+						"sp_amount": x["sp_amount"],
 						"is_current": x["is_current"],
 					}
 					for x in parts
@@ -2071,22 +2093,29 @@ def _same_month_side_run_rows(company, start_date, end_date):
 	out = []
 	for o in others:
 		run = o.period_label.split(" · ", 1)[0].strip()
-		rows = frappe.db.sql(
-			"""
-			SELECT p.employee, p.employee_name, p.payment_mode, p.bank_name, p.payable_amount,
-				e.department, e.employment_type
-			FROM `tabVariable Components Payment` p
-			LEFT JOIN `tabEmployee` e ON e.name = p.employee
-			WHERE p.company = %(company)s AND p.start_date = %(s)s AND p.end_date = %(e)s
-			  AND IFNULL(p.payable_amount, 0) > 0
-			""",
-			{"company": company, "s": o.start_date, "e": o.end_date},
-			as_dict=True,
+		ids = frappe.get_all(
+			"Variable Components Payment",
+			filters={"company": company, "start_date": o.start_date, "end_date": o.end_date,
+				"payable_amount": [">", 0]},
+			pluck="employee",
 		)
+		if not ids:
+			continue
+		earnings, deductions = resolve_component_names()
+		_, rows = _period_employee_rows(company, o.start_date, o.end_date, ids, earnings, deductions)
 		for r in rows:
-			r["run"] = run
-			r["payable_amount"] = flt(r.payable_amount)
-			out.append(r)
+			out.append({
+				"run": run,
+				**{key: r[key] for key in (
+					"employee", "employee_name", "designation", "department", "employment_type",
+					"amounts", "projected_net_pay", "projected_gross_pay", "projected_total_deduction",
+				)},
+				"days": r["attendance"].get("payable_days", r["salary"].get("payment_days")),
+				"perm_gross": r["salary"].get("perm_gross"),
+				"contract_gross": r["salary"].get("contract_gross"),
+				**r["payment"],
+				"payable_amount": r["saved_payable"],
+			})
 	return out
 
 
