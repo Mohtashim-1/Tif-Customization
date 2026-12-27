@@ -211,6 +211,7 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 				staff,
 				metric,
 				submitted_only: 1,
+				sme_kpi: 1,
 			});
 		});
 		this.body.on("click", "[data-open-staff]", (e) => {

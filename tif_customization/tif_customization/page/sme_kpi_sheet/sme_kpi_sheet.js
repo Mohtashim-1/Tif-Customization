@@ -229,11 +229,14 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 			if (!metric) return;
 			const f = this.get_filters();
 			if (!f) return;
+			const elementFrom = e.currentTarget.getAttribute("data-visit-from");
 			frappe.tif_customization.open_visit_drilldown({
-				from_date: f.from_date,
-				to_date: f.to_date,
-				staff: f.staff,
+				from_date: elementFrom || (this.data && this.data.from_date) || f.from_date,
+				to_date: (this.data && this.data.to_date) || f.to_date,
+				staff: this.data && this.data.staff != null ? this.data.staff : f.staff,
 				metric,
+				sme_kpi: 1,
+				submitted_only: this.data && this.data.submitted_only != null ? this.data.submitted_only : 1,
 			});
 		});
 	}
@@ -316,21 +319,22 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 
 	render(data) {
 		const regionCls = data.theme === "blue" ? "region-blue" : "region-tan";
-		const skipClick = { model_school_a: 1, model_school_b: 1 };
 		const rows = (data.rows || [])
 			.map((r) => {
+				const yearlyRow = r.mode !== "monthly" && data.ytd_from;
+				const yearlyAttr = yearlyRow ? ` data-visit-from="${this.esc(data.ytd_from)}"` : "";
 				const trCls = r.highlight === "yellow" ? "yellow" : "";
 				const monthly =
 					r.monthly_points != null ? `<td class="actual">${this.fmt(r.monthly_points, 2)}</td>` : `<td></td>`;
 				const yearly =
 					r.yearly_points != null ? `<td class="actual">${this.fmt(r.yearly_points, 3)}</td>` : `<td></td>`;
-				const clickable = !skipClick[r.key];
+				const clickable = true;
 				const actualCls = clickable ? "actual sks-click" : "actual";
 				const actualAttr = clickable
-					? ` data-visit-metric="${this.esc(r.key)}" title="${__("Click to see Field Visits")}"`
+					? ` data-visit-metric="${this.esc(r.key)}"${yearlyAttr} title="${__("Click to see Field Visits")}"`
 					: "";
 				return `<tr class="${trCls}">
-					<td class="left">${this.esc(r.label)}</td>
+					<td class="left">${this.esc(r.label)}${yearlyRow ? ` <small class="text-muted">(${__("Fiscal YTD")})</small>` : ""}</td>
 					<td class="left">${this.esc(r.category)}</td>
 					<td>${this.esc(r.per_day_target)}</td>
 					<td>${this.esc(r.points)}</td>

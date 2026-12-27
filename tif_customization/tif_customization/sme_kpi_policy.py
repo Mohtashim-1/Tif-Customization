@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import frappe
 from frappe.utils import cint, flt
 
@@ -9,7 +11,8 @@ REGION_KEYS = ("karachi", "punjab", "urban", "rural")
 
 POLICY_NOTE = (
 	"Monthly points = actual × Score Points, for rows whose Score Mode is Monthly. "
-	"Yearly rows do not add to monthly points. Yearly points = (Points Shown ÷ Yearly Target) × actual. "
+	"Yearly rows do not add to monthly points. Yearly points = (Points Shown ÷ Yearly Target) × actual, "
+	"up to the Points Shown for that row. "
 	"Expected monthly points = working days × Daily Target Points. "
 	"Overall % = Activity Weight × activity % + Outcome Weight × outcome %. "
 	"Head office and other official tasks are ranges on the sheet; Score Points is the number one such activity earns. "
@@ -361,7 +364,7 @@ def score_row(cfg, actual):
 		if not points:
 			points = flt(cfg.get("score_points"))
 		if yearly_target:
-			return None, (points / yearly_target) * actual
+			return None, min(points, (points / yearly_target) * actual)
 		return None, 0.0
 	return None, None
 
@@ -405,6 +408,33 @@ def yearly_points_cap(region):
 
 
 def collect_actuals(from_date, to_date, staff, tokens):
+	# Reuse identical counts across regional monthly-history calculations.
+	now = time.monotonic()
+	scope = getattr(frappe.local, "fv_location_scope", None) or {}
+	key = (
+		str(from_date),
+		str(to_date),
+		staff or "",
+		tuple(sorted({str(t).lower() for t in (tokens or []) if t})),
+		submitted_only(),
+		scope.get("province"),
+		scope.get("city"),
+	)
+	cache = getattr(frappe.local, "sme_kpi_actuals_cache", None)
+	if cache is None:
+		cache = {}
+		frappe.local.sme_kpi_actuals_cache = cache
+	hit = cache.get(key)
+	if hit and now - hit[0] < 5:
+		return dict(hit[1])
+	result = _collect_actuals(from_date, to_date, staff, tokens)
+	if len(cache) > 200:
+		cache.clear()
+	cache[key] = (now, dict(result))
+	return result
+
+
+def _collect_actuals(from_date, to_date, staff, tokens):
 	from tif_customization.tif_customization.field_visit_permissions import staff_match_sql, visit_day_sql
 	from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
 		_count_actuals,
@@ -420,8 +450,44 @@ def collect_actuals(from_date, to_date, staff, tokens):
 	actuals["enrolment"] = _child_count("Field Visit Enrolment Participant", from_date, to_date, tokens)
 	actuals["volunteers"] = _child_count("Field Visit Volunteer", from_date, to_date, tokens)
 	workshop_children = _child_count("Field Visit Workshop Attendee", from_date, to_date, tokens)
-	actuals["workshop_registration"] = max(workshop_children, flt(actuals.get("workshop_registration") or 0))
+	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import (
+		ONBOARDED_SCHOOL_SQL,
+		_distinct_schools,
+		_registered_model_split,
+		_training_participants,
+		_visit_count,
+	)
+
+	actuals["workshop_registration"] = max(
+		workshop_children,
+		flt(actuals.get("workshop_registration") or 0),
+		flt(_training_participants(from_date, to_date, tokens)),
+	)
+	actuals["new_schools"] = _distinct_schools(from_date, to_date, tokens, ONBOARDED_SCHOOL_SQL)
+	actuals["new_school_registration"] = actuals["new_schools"]
+	models = _registered_model_split(from_date, to_date, tokens)
+	actuals["model_school_a"] = models["model_a"]
+	actuals["model_school_b"] = models["model_b"]
+	actuals["model_school_c"] = models["model_c"]
+	actuals["co_curricular"] = _visit_count(
+		from_date, to_date, tokens, "fv.type = 'Co-curricular Activity'"
+	)
 	return actuals
+
+
+def with_yearly_actuals(actuals, yearly_actuals, region=None):
+	"""Use fiscal-year-to-date counts for yearly outcome rows."""
+	result = dict(actuals or {})
+	keys = set()
+	for cfg in get_policy()["points"]:
+		if region and cfg.get("region") != region:
+			continue
+		if (cfg.get("score_mode") or "Monthly").strip() != "Monthly":
+			keys.add(cfg.get("activity_key"))
+	for key in keys:
+		if key in (yearly_actuals or {}):
+			result[key] = yearly_actuals[key]
+	return result
 
 
 def _child_count(doctype, from_date, to_date, tokens):
@@ -434,7 +500,9 @@ def _child_count(doctype, from_date, to_date, tokens):
 	staff_sql = "1=1"
 	if tokens:
 		params["staff_tokens"] = tuple(t.lower() for t in tokens) or ("__none__",)
-		staff_sql = staff_match_sql("fv", "staff_tokens")
+		from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
+
+		staff_sql = kpi_staff_match_sql(tokens, "fv", "staff_tokens")
 	ds = "fv.docstatus = 1" if submitted_only() else "fv.docstatus < 2"
 	return cint(
 		frappe.db.sql(

@@ -27,6 +27,8 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	region_label,
 	resolve_working_days,
 	score_row,
+	submitted_only,
+	with_yearly_actuals,
 	yearly_points_cap,
 )
 
@@ -349,33 +351,29 @@ def get_report_data(filters=None):
 		"per_day_points": per_day_points(sheet),
 		"theme": "blue" if sheet in ("punjab", "urban") else "tan",
 	}
-	rows, monthly_total, yearly_total = _build_rows(sheet, actuals)
-
-	expected = working_days * meta["per_day_points"]
-	achieved = monthly_total
-	percent = (achieved / expected * 100) if expected else 0
 	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _enriched_actuals
 
 	ytd_from = getdate(f"{fy_start}-07-01")
 	if ytd_from > to_date:
 		ytd_from = from_date
-	outcome_pct = outcome_percent(sheet, _enriched_actuals(ytd_from, to_date, staff, tokens))
+	ytd_actuals = _enriched_actuals(ytd_from, to_date, staff, tokens)
+	rows, monthly_total, yearly_total = _build_rows(
+		sheet, with_yearly_actuals(actuals, ytd_actuals, sheet)
+	)
+
+	expected = working_days * meta["per_day_points"]
+	achieved = monthly_total
+	percent = (achieved / expected * 100) if expected else 0
+	outcome_pct = outcome_percent(sheet, ytd_actuals)
 	overall_pct = overall_percent(percent, outcome_pct)
 
-	visit_bd = get_visit_type_breakdown(from_date, to_date, staff)
+	visit_bd = get_visit_type_breakdown(
+		from_date, to_date, staff, submitted_only=submitted_only(), sme_kpi=True, staff_tokens=tokens
+	)
+	# Monthly history always represents each calendar month independently.
 	months = _fiscal_months(
 		staff, tokens, sheet, fy_start, working_days, filters, employee
 	)
-	# Put current period score into matching month row
-	cur_month = from_date.month
-	cur_year = from_date.year
-	for m in months:
-		if m["month"] == cur_month and m["year"] == cur_year:
-			m["score"] = flt(achieved, 2)
-			m["percent"] = flt(percent, 2)
-			m["yearly_score"] = flt(yearly_total, 2)
-			cap = yearly_points_cap(sheet)
-			m["yearly_percent"] = flt(yearly_total / cap * 100, 2) if yearly_total and cap else 0
 
 	return {
 		"foundation_title": _("The ILM Foundation"),
@@ -390,6 +388,8 @@ def get_report_data(filters=None):
 		"officer": officer,
 		"from_date": str(from_date),
 		"to_date": str(to_date),
+		"ytd_from": str(ytd_from),
+		"submitted_only": 1 if submitted_only() else 0,
 		"fiscal_year_start": fy_start,
 		"fiscal_year_label": f"{fy_start}-{str(fy_start + 1)[-2:]}",
 		"rows": rows,

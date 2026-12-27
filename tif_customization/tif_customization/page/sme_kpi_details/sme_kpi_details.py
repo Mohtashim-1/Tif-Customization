@@ -156,10 +156,25 @@ def get_report_data(filters=None):
 
 	rows = []
 	officers = _active_officers()
+	seen = set()
+	from tif_customization.tif_customization.doctype.field_officer.field_officer import _canonical_officer
+
 	for fo in officers:
-		name = (fo.get("name1") or fo.get("user") or "").strip()
+		canonical = _canonical_officer(fo) or fo
+		name = (canonical.get("name1") or canonical.get("user") or "").strip()
 		if not name:
 			continue
+		identity = (
+			("employee", canonical.get("employee"))
+			if canonical.get("employee")
+			else ("user", canonical.get("user").strip().lower())
+			if canonical.get("user")
+			else ("officer", canonical.get("name"))
+		)
+		if identity in seen:
+			continue
+		seen.add(identity)
+		fo = canonical
 		try:
 			row = _staff_detail(
 				name, from_date, to_date, ytd_from, filters, officer_row=fo, include_months=False
@@ -292,7 +307,14 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 	)
 	increment_tier = _increment_tier(overall_pct)
 
-	visit_bd = get_visit_type_breakdown(from_date, to_date, staff, submitted_only=True)
+	visit_bd = get_visit_type_breakdown(
+		from_date,
+		to_date,
+		staff,
+		submitted_only=submitted_only(),
+		sme_kpi=True,
+		staff_tokens=tokens,
+	)
 
 	return {
 		"staff": staff,
@@ -417,7 +439,7 @@ def _normalize_school_sql(expr: str) -> str:
 	"""Lowercase school key; strip spaces/tabs so KPI and drilldown match."""
 	# MySQL TRIM() only drops spaces (0x20), not tabs — many school names have trailing tabs.
 	cleaned = f"REPLACE(REPLACE(REPLACE({expr}, CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' ')"
-	return f"LOWER(TRIM({cleaned}))"
+	return f"LOWER(TRIM(REGEXP_REPLACE({cleaned}, ' +', ' ')))"
 
 
 def _school_expr(alias="fv"):
@@ -448,7 +470,9 @@ def _staff_params(from_date, to_date, tokens):
 def _staff_where(tokens):
 	if not tokens:
 		return "1=1"
-	return staff_match_sql("fv", "staff_tokens")
+	from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
+
+	return kpi_staff_match_sql(tokens, "fv", "staff_tokens")
 
 
 def _child_count(doctype, from_date, to_date, tokens):
@@ -684,8 +708,6 @@ def _officer_from_row(row):
 	from tif_customization.tif_customization.doctype.field_officer.field_officer import division_to_region
 
 	region = division_to_region(row.get("division")) or "karachi"
-	if region == "punjab":
-		region = "urban"
 	return {
 		"officer": row.get("name") or row.get("officer"),
 		"name": row.get("name1") or row.get("name"),

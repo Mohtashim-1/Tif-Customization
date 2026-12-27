@@ -42,6 +42,7 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	region_label,
 	resolve_working_days,
 	score_actuals,
+	with_yearly_actuals,
 )
 
 SME_DESIGNATION = "School Marketing Executive"
@@ -325,7 +326,11 @@ def get_report_data(filters=None):
 		}
 		for col in KPI_COLUMNS:
 			row[col["key"]] = cint(actuals.get(col["key"]) or 0)
-		outcome_pct = _outcome_pct(staff, ytd_from, to_date, staff_region)
+		ytd_actuals = _outcome_actuals(staff, ytd_from, to_date)
+		outcome_pct = outcome_percent(staff_region or "karachi", ytd_actuals)
+		row["points_breakdown"] = _points_breakdown(
+			with_yearly_actuals(actuals, ytd_actuals, staff_region), staff_region
+		)
 		row["activity_pct"] = flt(score_pct, 2)
 		row["outcome_pct"] = flt(outcome_pct, 2)
 		row["overall_pct"] = flt(overall_percent(score_pct, outcome_pct), 2)
@@ -907,7 +912,7 @@ def _load_expenses(from_date, to_date, staff_rows):
 	return result
 
 
-def _outcome_pct(staff, ytd_from, to_date, region):
+def _outcome_actuals(staff, ytd_from, to_date):
 	staff_token = (staff.get("user_id") or staff.get("employee_name") or staff.get("employee") or "").strip()
 	tokens = set(staff.get("match_values") or [])
 	if staff_token:
@@ -919,7 +924,11 @@ def _outcome_pct(staff, ytd_from, to_date, region):
 		if (staff_token or tokens)
 		else {}
 	)
-	return outcome_percent(region or "karachi", ytd)
+	return ytd
+
+
+def _outcome_pct(staff, ytd_from, to_date, region):
+	return outcome_percent(region or "karachi", _outcome_actuals(staff, ytd_from, to_date))
 
 
 def _compute_score(staff, from_date, to_date, region, expected_points, stats):
@@ -932,7 +941,7 @@ def _compute_score(staff, from_date, to_date, region, expected_points, stats):
 	actuals = collect_actuals(from_date, to_date, staff_token, list(tokens)) if staff_token else {}
 	score, _yearly, _lines = score_actuals(region, actuals)
 	pct = (score / expected_points * 100) if expected_points else 0
-	return flt(score, 2), flt(pct, 2), actuals
+	return flt(score, 2), pct, actuals
 
 
 def _points_breakdown(actuals, region):
@@ -954,6 +963,7 @@ def _sum_points_breakdown(rows):
 					"actual": 0.0,
 					"earned": 0.0,
 					"points": None,
+					"score_mode": line.get("score_mode"),
 				},
 			)
 			bucket["actual"] = flt(bucket["actual"] + flt(line.get("actual") or 0), 2)

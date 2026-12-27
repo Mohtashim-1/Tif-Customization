@@ -287,6 +287,26 @@ frappe.tif_customization.format_visit_remarks = function (remarks) {
 		.join("");
 };
 
+frappe.tif_customization.sme_kpi_drilldown_flag = function (metric) {
+	return [
+		"visits", "half_day_workshop", "full_day_session", "meeting_ulama",
+		"teachers_training_meeting", "headoffice_visit", "academic_task", "other_official",
+		"enrolment", "quiz", "co_curricular", "new_school_registration", "new_schools",
+		"workshop_registration", "volunteers", "model_school_a", "model_school_b",
+		"model_school_c", "active_schools", "inactive_schools", "model_school_0",
+		"total_schools", "online_workshop", "online_participants",
+	].includes(metric) ? 1 : 0;
+};
+
+frappe.tif_customization.sme_kpi_fiscal_start = function (to_date, from_date) {
+	const value = String(to_date || "");
+	const year = parseInt(value.slice(0, 4), 10);
+	const month = parseInt(value.slice(5, 7), 10);
+	if (!year || !month) return from_date;
+	const start = `${month >= 7 ? year : year - 1}-07-01`;
+	return start > value ? from_date : start;
+};
+
 frappe.tif_customization.open_visit_drilldown = function (opts) {
 	opts = opts || {};
 	const from_date = opts.from_date;
@@ -311,6 +331,7 @@ frappe.tif_customization.open_visit_drilldown = function (opts) {
 				city: opts.city || "",
 				submitted_only: opts.submitted_only || opts.submitted || 0,
 				sme_roster: opts.sme_roster || 0,
+				sme_kpi: opts.sme_kpi || 0,
 			},
 			metric,
 			staff,
@@ -2101,8 +2122,10 @@ frappe.tif_customization.bind_clickable_numbers = function ($root, get_ctx) {
 		// a supervisor is selected (otherwise officer list shows the whole org).
 		const supervisor = (ctx.supervisor || "").trim();
 		const resolvedStaff = staff || (!supervisor ? ctx.staff || ctx.user || ctx.employee || "" : "");
+		const elementFrom = this.getAttribute("data-visit-from");
+		const elementKpi = this.getAttribute("data-sme-kpi");
 		frappe.tif_customization.open_visit_drilldown({
-			from_date: ctx.from_date,
+			from_date: elementFrom || ctx.from_date,
 			to_date: ctx.to_date,
 			staff: resolvedStaff,
 			supervisor,
@@ -2110,6 +2133,11 @@ frappe.tif_customization.bind_clickable_numbers = function ($root, get_ctx) {
 			city: ctx.city || "",
 			metric,
 			submitted_only: ctx.submitted_only || ctx.submitted || 0,
+			sme_kpi: elementKpi
+				? 1
+				: ctx.sme_kpi_metrics
+					? frappe.tif_customization.sme_kpi_drilldown_flag(metric)
+					: ctx.sme_kpi || 0,
 			hideUnapproved: !!(ctx.hideUnapproved || frappe.tif_customization.hide_school_unapproved),
 		});
 	});

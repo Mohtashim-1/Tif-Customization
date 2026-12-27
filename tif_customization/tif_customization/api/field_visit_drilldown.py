@@ -374,7 +374,24 @@ def _metric_condition(metric: str, alias: str = "fv") -> str:
 	return "1=0"
 
 
-def get_visit_type_breakdown(from_date, to_date, staff="", submitted_only=False):
+def _kpi_staff_tokens(staff):
+	from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
+		_resolve_field_officer,
+		_staff_match_tokens,
+	)
+
+	officer = _resolve_field_officer(staff)
+	tokens = set(_staff_match_tokens(staff, officer))
+	if officer and officer.get("officer"):
+		employee = frappe.db.get_value("Field Officer", officer.get("officer"), "employee")
+		if employee:
+			tokens.update(expand_staff_tokens(employee))
+	return sorted(t for t in tokens if t)
+
+
+def get_visit_type_breakdown(
+	from_date, to_date, staff="", submitted_only=False, sme_kpi=False, staff_tokens=None
+):
 	"""Counts of every Field Visit type in the date range (no 500-row cap)."""
 	visit_day = visit_day_sql("fv")
 	ds = "fv.docstatus = 1" if submitted_only else "fv.docstatus < 2"
@@ -386,9 +403,16 @@ def get_visit_type_breakdown(from_date, to_date, staff="", submitted_only=False)
 	apply_team_scope_to_conditions(conditions, params, alias="fv")
 	staff = (staff or "").strip()
 	if staff:
-		tokens = expand_staff_tokens(staff)
+		tokens = list(staff_tokens) if staff_tokens else (
+			_kpi_staff_tokens(staff) if sme_kpi else expand_staff_tokens(staff)
+		)
 		params["staff_tokens"] = tuple(t.lower() for t in tokens) or ("__none__",)
-		conditions.append(staff_match_sql("fv", "staff_tokens"))
+		if sme_kpi:
+			from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
+
+			conditions.append(kpi_staff_match_sql(tokens, "fv", "staff_tokens"))
+		else:
+			conditions.append(staff_match_sql("fv", "staff_tokens"))
 
 	where_sql = " AND ".join(f"({c})" for c in conditions)
 	rows = frappe.db.sql(
@@ -818,7 +842,7 @@ def _normalize_school_sql(expr: str) -> str:
 	"""Lowercase school key; strip spaces/tabs so KPI cards and drilldown lists match."""
 	# MySQL TRIM() only drops spaces (0x20), not tabs — school names often have trailing tabs.
 	cleaned = f"REPLACE(REPLACE(REPLACE({expr}, CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' ')"
-	return f"LOWER(TRIM({cleaned}))"
+	return f"LOWER(TRIM(REGEXP_REPLACE({cleaned}, ' +', ' ')))"
 
 
 def _school_sql(alias="fv"):
@@ -1474,27 +1498,45 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 
 	visit_day = visit_day_sql("fv")
 	submitted_only = cint(filters.get("submitted_only") or filters.get("submitted") or 0)
+	sme_kpi = cint(filters.get("sme_kpi") or 0)
+	if sme_kpi:
+		from tif_customization.tif_customization.sme_kpi_policy import submitted_only as kpi_submitted_only
+
+		submitted_only = 1 if kpi_submitted_only() else 0
+		if metric == "new_school_registration":
+			metric = "new_schools"
 	province = (filters.get("province") or "").strip()
 	city = (filters.get("city") or "").strip()
 	docstatus_sql = "fv.docstatus = 1" if submitted_only else "fv.docstatus < 2"
+	metric_condition = _metric_condition(metric, "fv")
+	if sme_kpi and metric in ("model_school_a", "model_school_b", "model_school_c"):
+		# Classify below using the maximum department count across each school's visits.
+		metric_condition = f"({registered_school_sql('fv')}) AND ({_has_named_school_sql('fv')})"
 	conditions = [
 		docstatus_sql,
 		f"{visit_day} BETWEEN %(from_date)s AND %(to_date)s",
-		_metric_condition(metric, "fv"),
+		metric_condition,
 	]
 	params = {"from_date": from_date, "to_date": to_date}
 	apply_team_scope_to_conditions(conditions, params, alias="fv")
 	supervisor = (filters.get("supervisor") or "").strip()
 	sme_roster = cint(filters.get("sme_roster") or 0)
+	from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
+
+	def match_staff(values):
+		if sme_kpi:
+			return kpi_staff_match_sql(values, "fv", "staff_tokens")
+		return staff_match_sql("fv", "staff_tokens")
+
 	if staff:
-		tokens = expand_staff_tokens(staff)
+		tokens = _kpi_staff_tokens(staff) if sme_kpi else expand_staff_tokens(staff)
 		params["staff_tokens"] = tuple(t.lower() for t in tokens) or ("__none__",)
-		conditions.append(staff_match_sql("fv", "staff_tokens"))
+		conditions.append(match_staff(tokens))
 	elif supervisor:
 		# KPI / total clicks with a supervisor filter: only that supervisor's assigned FOs.
 		team_tokens = _supervisor_team_tokens(supervisor)
 		params["staff_tokens"] = tuple(t.lower() for t in team_tokens) or ("__none__",)
-		conditions.append(staff_match_sql("fv", "staff_tokens"))
+		conditions.append(match_staff(team_tokens))
 	elif sme_roster:
 		# Match SME Summary outcome cards: only the report's SME / FO roster.
 		from tif_customization.tif_customization.page.sme_summary_report_copy.sme_summary_report_copy import (
@@ -1504,7 +1546,7 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 
 		roster_tokens = _staff_token_list(_get_sme_staff(filters))
 		params["staff_tokens"] = tuple(t.lower() for t in roster_tokens) or ("__none__",)
-		conditions.append(staff_match_sql("fv", "staff_tokens"))
+		conditions.append(match_staff(roster_tokens))
 	if province:
 		conditions.append(
 			"""COALESCE(
@@ -1526,6 +1568,32 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 		params["city"] = city
 
 	where_sql = " AND ".join(f"({c})" for c in conditions)
+	if sme_kpi and metric in ("model_school_a", "model_school_b", "model_school_c"):
+		school_key = _school_key_sql("fv")
+		model_rows = frappe.db.sql(
+			f"""
+			SELECT fv.name, {school_key} AS school_key, {department_count_sql('fv')} AS model_dept
+			FROM `tabField Visit` fv
+			WHERE {where_sql}
+			""",
+			params,
+			as_dict=True,
+		)
+		max_dept = {}
+		for row in model_rows:
+			key = row.school_key
+			max_dept[key] = max(max_dept.get(key, 0), cint(row.model_dept))
+
+		def matches_model(dept):
+			if metric == "model_school_a":
+				return dept >= 3
+			if metric == "model_school_b":
+				return dept == 2
+			return dept <= 1
+
+		model_names = [row.name for row in model_rows if matches_model(max_dept[row.school_key])]
+		params["kpi_model_names"] = tuple(model_names) or ("__none__",)
+		where_sql += " AND fv.name IN %(kpi_model_names)s"
 	rows = frappe.db.sql(
 		f"""
 		SELECT

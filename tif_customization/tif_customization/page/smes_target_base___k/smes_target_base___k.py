@@ -27,6 +27,7 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	resolve_working_days,
 	score_actuals,
 	score_row,
+	submitted_only,
 )
 
 
@@ -57,7 +58,13 @@ def get_report_data(filters=None):
 	working_days = resolve_working_days(filters, from_date, to_date, employee)
 
 	actuals = collect_actuals(from_date, to_date, staff, staff_tokens)
-	activity_rows = _build_activity_rows(actuals, working_days)
+	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _enriched_actuals
+
+	ytd_from = getdate(f"{fiscal_year_start}-07-01")
+	if ytd_from > to_date:
+		ytd_from = from_date
+	ytd_actuals = _enriched_actuals(ytd_from, to_date, staff, staff_tokens)
+	activity_rows = _build_activity_rows(actuals, working_days, ytd_actuals=ytd_actuals)
 	region_totals = _build_region_totals(activity_rows, working_days)
 
 	fiscal_by_region = {
@@ -68,18 +75,19 @@ def get_report_data(filters=None):
 	}
 
 	# Increment tier uses the officer's assigned region (Excel sheet type)
-	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _enriched_actuals
-
-	ytd_from = getdate(f"{fiscal_year_start}-07-01")
-	if ytd_from > to_date:
-		ytd_from = from_date
-	ytd_actuals = _enriched_actuals(ytd_from, to_date, staff, staff_tokens)
 	outcome_by_region = {rk: outcome_percent(rk, ytd_actuals) for rk in REGION_KEYS}
 	overall_by_region = {
 		rk: overall_percent(region_totals[rk]["percent"], outcome_by_region[rk]) for rk in REGION_KEYS
 	}
 	focus_percent = overall_by_region.get(region) or 0
-	visit_bd = get_visit_type_breakdown(from_date, to_date, staff)
+	visit_bd = get_visit_type_breakdown(
+		from_date,
+		to_date,
+		staff,
+		submitted_only=submitted_only(),
+		sme_kpi=True,
+		staff_tokens=staff_tokens,
+	)
 
 	return {
 		"foundation_title": _("The ILM Foundation"),
@@ -120,7 +128,7 @@ def get_report_data(filters=None):
 			},
 			{
 				"label": _("Activity %"),
-				"values": {rk: region_totals[rk]["percent"] for rk in REGION_KEYS},
+				"values": {rk: flt(region_totals[rk]["percent"], 2) for rk in REGION_KEYS},
 				"bold": True,
 				"suffix": "%",
 			},
@@ -143,6 +151,8 @@ def get_report_data(filters=None):
 		"fiscal_year_start": fiscal_year_start,
 		"fiscal_year_label": f"{fiscal_year_start}-{str(fiscal_year_start + 1)[-2:]}",
 		"working_days": working_days,
+		"ytd_from": str(ytd_from),
+		"submitted_only": 1 if submitted_only() else 0,
 		"fiscal_by_region": fiscal_by_region,
 		"increment_scale": increment_scale(),
 		"increment_tier": _increment_tier(focus_percent),
@@ -194,7 +204,7 @@ def _staff_label(staff, officer_meta=None):
 
 
 
-def _build_activity_rows(actuals, working_days):
+def _build_activity_rows(actuals, working_days, ytd_actuals=None):
 	rows = [
 		{
 			"key": "per_day_points",
@@ -229,6 +239,13 @@ def _build_activity_rows(actuals, working_days):
 			label = cfg.get("activity_label") or label
 			category = cfg.get("category") or category
 			actual = flt(actuals.get(key, 0))
+			if (
+				ytd_actuals is not None
+				and cfg
+				and (cfg.get("score_mode") or "Monthly").strip() != "Monthly"
+				and key in ytd_actuals
+			):
+				actual = flt(ytd_actuals.get(key, 0))
 			monthly, _yearly = (None, None)
 			if cfg:
 				monthly, _yearly = score_row(cfg, actual)
@@ -238,6 +255,11 @@ def _build_activity_rows(actuals, working_days):
 				"yearly": cfg.get("yearly_target") or None,
 				"actual": actual,
 				"achieved_points": flt(monthly or 0),
+				"yearly_row": bool(
+					ytd_actuals is not None
+					and cfg
+					and (cfg.get("score_mode") or "Monthly").strip() != "Monthly"
+				),
 			}
 		rows.append(
 			{
@@ -263,7 +285,7 @@ def _build_region_totals(activity_rows, working_days):
 		totals[rk] = {
 			"expected": flt(expected),
 			"achieved": flt(achieved),
-			"percent": flt((achieved / expected * 100) if expected else 0, 2),
+			"percent": (achieved / expected * 100) if expected else 0,
 		}
 	return totals
 
@@ -432,12 +454,19 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		"staff_like": f"%{staff}%" if staff else "%",
 		"staff_tokens": tuple(t.lower() for t in tokens) if tokens else ("",),
 	}
-	staff_sql = _staff_filter_sql(tokens if staff else None)
+	from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
+
+	staff_sql = (
+		"AND " + kpi_staff_match_sql(tokens, alias=None)
+		if staff
+		else _staff_filter_sql(None)
+	)
 
 	counts = {a["metric"]: 0 for a in KPI_ACTIVITIES}
 
 	visit_day = visit_day_sql("fv")
-	staff_match = staff_match_sql("fv", "staff_tokens") if staff else "AND 1=1"
+	visit_day_unaliased = visit_day_sql("`tabField Visit`")
+	staff_match = kpi_staff_match_sql(tokens, "fv", "staff_tokens") if staff else "AND 1=1"
 	ds = "docstatus = 1" if submitted_only else "docstatus < 2"
 	ds_fv = f"fv.{ds}"
 
@@ -455,9 +484,9 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 	counts["half_day_workshop"] = _scalar_count(
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit`
-		WHERE {ds} AND type IN ('Training', 'Workshop', 'Workshop Arranged')
+		WHERE {ds} AND type IN ('Training', 'Workshop', 'Workshop Conducted', 'Workshop Arranged')
 		AND LOWER(COALESCE(training_session_category, '')) LIKE '%%half%%'
-		AND {_visit_date_expr('Training')} BETWEEN %(from_date)s AND %(to_date)s
+		AND {visit_day_unaliased} BETWEEN %(from_date)s AND %(to_date)s
 		{staff_sql}
 		""",
 		staff_params,
@@ -466,9 +495,9 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 	counts["full_day_session"] = _scalar_count(
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit`
-		WHERE {ds} AND type IN ('Training', 'Workshop', 'Workshop Arranged')
+		WHERE {ds} AND type IN ('Training', 'Workshop', 'Workshop Conducted', 'Workshop Arranged')
 		AND LOWER(COALESCE(training_session_category, '')) NOT LIKE '%%half%%'
-		AND {_visit_date_expr('Training')} BETWEEN %(from_date)s AND %(to_date)s
+		AND {visit_day_unaliased} BETWEEN %(from_date)s AND %(to_date)s
 		{staff_sql}
 		""",
 		staff_params,
@@ -555,7 +584,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 			type = 'Registration of New Schools'
 			OR (type IN ('Marketing', 'Visits') AND marketing_visit_category = 'New')
 		)
-		AND {_visit_date_expr('Marketing')} BETWEEN %(from_date)s AND %(to_date)s
+		AND {visit_day_unaliased} BETWEEN %(from_date)s AND %(to_date)s
 		{staff_sql}
 		""",
 		staff_params,
@@ -566,7 +595,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		SELECT COALESCE(SUM(COALESCE(training_no_of_participants, 0)), 0)
 		FROM `tabField Visit`
 		WHERE {ds} AND type IN ('Workshop Conducted', 'Workshop')
-		AND {_visit_date_expr('Training')} BETWEEN %(from_date)s AND %(to_date)s
+		AND {visit_day_unaliased} BETWEEN %(from_date)s AND %(to_date)s
 		{staff_sql}
 		""",
 		staff_params,
@@ -587,7 +616,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit`
 		WHERE {ds} AND type = 'Co-curricular Activity'
-		AND {_visit_date_expr('Marketing')} BETWEEN %(from_date)s AND %(to_date)s
+		AND {visit_day_unaliased} BETWEEN %(from_date)s AND %(to_date)s
 		{staff_sql}
 		""",
 		staff_params,

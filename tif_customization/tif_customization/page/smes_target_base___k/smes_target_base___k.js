@@ -248,11 +248,14 @@ class SmesTargetBasePage {
 			if (!metric) return;
 			const f = this.get_filter_values();
 			if (!f) return;
+			const elementFrom = e.currentTarget.getAttribute("data-visit-from");
 			frappe.tif_customization.open_visit_drilldown({
-				from_date: f.from_date,
-				to_date: f.to_date,
-				staff: f.staff,
+				from_date: elementFrom || (this.data && this.data.from_date) || f.from_date,
+				to_date: (this.data && this.data.to_date) || f.to_date,
+				staff: this.data && this.data.staff != null ? this.data.staff : f.staff,
 				metric,
+				sme_kpi: 1,
+				submitted_only: this.data && this.data.submitted_only != null ? this.data.submitted_only : 1,
 			});
 		});
 	}
@@ -330,13 +333,17 @@ class SmesTargetBasePage {
 			})
 			.join("");
 
-		const skipClick = { model_school_a: 1, model_school_b: 1, per_day_points: 1 };
+		const skipClick = { per_day_points: 1 };
 		const activityRows = (data.activity_rows || [])
 			.map((row) => {
 				const trClass = row.is_header ? "row-header" : "";
+				const yearlyRow =
+					!row.is_header &&
+					data.ytd_from &&
+					Object.values(row.regions || {}).some((reg) => reg && reg.yearly_row);
 				return `
 					<tr class="${trClass}">
-						<td class="left">${frappe.utils.escape_html(row.label)}</td>
+						<td class="left">${frappe.utils.escape_html(row.label)}${yearlyRow ? ` <small class="text-muted">(${__("Fiscal YTD")})</small>` : ""}</td>
 						<td class="left">${frappe.utils.escape_html(row.category || "")}</td>
 						${regionKeys.map((rk) => {
 							const reg = (row.regions || {})[rk] || {};
@@ -344,7 +351,7 @@ class SmesTargetBasePage {
 							const cls = theme === "blue" ? "col-blue" : "col-tan";
 							const clickable = !row.is_header && !skipClick[row.key] && reg.actual != null;
 							const actualHtml = clickable
-								? `<div class="actual-cell sme-click" data-visit-metric="${frappe.utils.escape_html(row.key)}" title="${__("Click to see Field Visits")}">${__("Act")}: ${this.fmt(reg.actual)}</div>`
+								? `<div class="actual-cell sme-click" data-visit-metric="${frappe.utils.escape_html(row.key)}" ${reg.yearly_row && data.ytd_from ? `data-visit-from="${frappe.utils.escape_html(data.ytd_from)}"` : ""} title="${__("Click to see Field Visits")}">${__("Act")}: ${this.fmt(reg.actual)}</div>`
 								: (reg.actual != null ? `<div class="actual-cell">${__("Act")}: ${this.fmt(reg.actual)}</div>` : "");
 							const pdt = row.is_header
 								? ""
@@ -446,6 +453,7 @@ class SmesTargetBasePage {
 	}
 
 	render_report(data) {
+		this.data = data;
 		const fiscal = data.fiscal_by_region || {};
 		const fiscalYear = data.fiscal_year_label || "";
 		const monthlyBlocks = (data.regions || SME_REGIONS.map((rk) => ({ key: rk, label: rk })))

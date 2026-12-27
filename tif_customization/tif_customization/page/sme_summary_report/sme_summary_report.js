@@ -305,6 +305,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			employee,
 			staff: this.get_drilldown_staff() || employee,
 			submitted_only: 1,
+			sme_kpi_metrics: 1,
 		};
 	}
 
@@ -700,6 +701,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 				return;
 			}
 			frappe.tif_customization.open_visit_drilldown({
+				sme_kpi: frappe.tif_customization.sme_kpi_drilldown_flag(metric),
 				from_date: ctx.from_date,
 				to_date: ctx.to_date,
 				staff: staff || ctx.staff || ctx.employee || "",
@@ -946,7 +948,15 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			? sorted
 					.map((line) => {
 						const has = flt(line.earned) > 0;
-						const actualHtml = `<a href="#" class="sme-pts-link" data-visit-metric="${frappe.utils.escape_html(
+						const yearlyRow = line.score_mode && line.score_mode !== "Monthly";
+						const yearlyFrom = yearlyRow
+							? (this.data && this.data.ytd_from) ||
+							  frappe.tif_customization.sme_kpi_fiscal_start(
+									(this.data && this.data.to_date) || this.get_filters().to_date,
+									(this.data && this.data.from_date) || this.get_filters().from_date
+							  )
+							: "";
+						const actualHtml = `<a href="#" class="sme-pts-link" data-sme-kpi="1" ${yearlyFrom ? `data-visit-from="${frappe.utils.escape_html(yearlyFrom)}"` : ""} data-visit-metric="${frappe.utils.escape_html(
 							line.metric || line.key
 						)}" data-visit-staff="${frappe.utils.escape_html(staff)}">${this.fmt_plain(
 							line.actual,
@@ -956,7 +966,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 						const actualN = this.fmt_plain(line.actual, flt(line.actual) % 1 ? 2 : 0);
 						const calc = line.points == null ? "—" : `${actualN} × ${ptsEach}`;
 						return `<tr class="${has ? "sme-pts-row--hit" : "sme-pts-row--zero"}">
-					<td>${frappe.utils.escape_html(line.label || line.key)}</td>
+					<td>${frappe.utils.escape_html(line.label || line.key)}${yearlyRow ? ` <small class="text-muted">(${__("Fiscal YTD")})</small>` : ""}</td>
 					<td class="sme-pts-num">${actualHtml}</td>
 					<td class="sme-pts-num">${calc}</td>
 					<td class="sme-pts-num sme-pts-earned">${this.fmt_plain(line.earned)}</td>

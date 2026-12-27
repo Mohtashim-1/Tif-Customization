@@ -48,6 +48,7 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	region_label,
 	resolve_working_days,
 	score_actuals,
+	with_yearly_actuals,
 )
 
 SME_DESIGNATION = "School Marketing Executive"
@@ -636,9 +637,15 @@ def _get_report_data(filters):
 				row["workshop_arranged"] = cint(stats.get("workshop_arranged") or 0)
 			else:
 				row[col["key"]] = cint(actuals.get(col["key"]) or 0)
-		row.update(_outcome_row_fields(staff, ytd_from, to_date, staff_region))
+		ytd_actuals = {}
+		row.update(_outcome_row_fields(staff, ytd_from, to_date, staff_region, yearly_actuals=ytd_actuals))
+		row["points_breakdown"] = _points_breakdown(
+			with_yearly_actuals(actuals, ytd_actuals, staff_region), staff_region
+		)
 		row["activity_pct"] = flt(score_pct, 2)
-		row["overall_pct"] = flt(overall_percent(score_pct, row.get("outcome_pct")), 2)
+		row["overall_pct"] = flt(
+			overall_percent(score_pct, ytd_actuals.get("_outcome_pct", row.get("outcome_pct"))), 2
+		)
 		row["percentage"] = row["overall_pct"]
 		row["score"] = row["overall_pct"]
 		# Visit From→To new active registered schools (services running).
@@ -959,6 +966,7 @@ def _distinct_visit_metric_counts(
 ):
 	"""COUNT(DISTINCT fv.name) per metric — same filters as visit drilldown + sme_roster."""
 	from tif_customization.tif_customization.api.field_visit_drilldown import _metric_condition
+	from tif_customization.tif_customization.sme_kpi_attribution import kpi_staff_match_sql
 
 	out = {m: 0 for m in metrics}
 	if not staff_rows or not metrics:
@@ -977,7 +985,7 @@ def _distinct_visit_metric_counts(
 	base = [
 		"fv.docstatus = 1",
 		f"{visit_day} BETWEEN %(from_date)s AND %(to_date)s",
-		staff_match_sql("fv", "staff_tokens"),
+		kpi_staff_match_sql(tokens, "fv", "staff_tokens"),
 	]
 	province = (province or "").strip()
 	city = (city or "").strip()
@@ -1066,7 +1074,7 @@ def _report_outcome_fy_totals(staff_rows, ytd_from, to_date):
 	return out
 
 
-def _outcome_row_fields(staff, ytd_from, to_date, region="karachi"):
+def _outcome_row_fields(staff, ytd_from, to_date, region="karachi", yearly_actuals=None):
 	staff_token = (staff.get("user_id") or staff.get("employee_name") or staff.get("employee") or "").strip()
 	tokens = set(staff.get("match_values") or [])
 	if staff_token:
@@ -1095,6 +1103,9 @@ def _outcome_row_fields(staff, ytd_from, to_date, region="karachi"):
 	# Online workshop participants (training_mode Online) — same source as KPI card.
 	fields["outcome_online_participants"] = cint(ytd.get("online_participants") or 0)
 	fields["outcome_pct"] = flt(sum(pcts) / len(pcts), 2) if pcts else 0.0
+	if yearly_actuals is not None:
+		yearly_actuals.update(ytd)
+		yearly_actuals["_outcome_pct"] = sum(pcts) / len(pcts) if pcts else 0.0
 	return fields
 
 
@@ -1994,7 +2005,7 @@ def _compute_score(staff, from_date, to_date, region, expected_points, stats):
 	actuals = collect_actuals(from_date, to_date, staff_token, list(tokens)) if staff_token else {}
 	score, _yearly, _lines = score_actuals(region, actuals)
 	pct = (score / expected_points * 100) if expected_points else 0
-	return flt(score, 2), flt(pct, 2), actuals
+	return flt(score, 2), pct, actuals
 
 
 def _points_breakdown(actuals, region):
@@ -2016,6 +2027,7 @@ def _sum_points_breakdown(rows):
 					"actual": 0.0,
 					"earned": 0.0,
 					"points": None,
+					"score_mode": line.get("score_mode"),
 				},
 			)
 			bucket["actual"] = flt(bucket["actual"] + flt(line.get("actual") or 0), 2)

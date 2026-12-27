@@ -450,6 +450,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			employee,
 			staff: this.get_drilldown_staff() || employee,
 			submitted_only: 1,
+			sme_kpi_metrics: 1,
 		};
 	}
 
@@ -1346,6 +1347,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					(me.supervisor && me.supervisor.get_value && me.supervisor.get_value()) ||
 					"";
 			frappe.tif_customization.open_visit_drilldown({
+				sme_kpi: frappe.tif_customization.sme_kpi_drilldown_flag(metric),
 				from_date,
 				to_date,
 				staff,
@@ -2644,6 +2646,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					const cardLabel = $btn.find(".sme-visit-kpi-label").text().trim() || metric;
 					const cardCount = $btn.find(".sme-visit-kpi-count").text().trim() || "";
 					frappe.tif_customization.open_visit_drilldown({
+						sme_kpi: frappe.tif_customization.sme_kpi_drilldown_flag(metric),
 						from_date: filters.from_date,
 						to_date: filters.to_date,
 						staff,
@@ -2843,6 +2846,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			const resolvedStaff =
 				me.resolve_visit_staff($(this).attr("data-visit-staff") || staff);
 			frappe.tif_customization.open_visit_drilldown({
+				sme_kpi: frappe.tif_customization.sme_kpi_drilldown_flag(metric),
 				from_date,
 				to_date: ctx.to_date,
 				staff: resolvedStaff,
@@ -3025,7 +3029,15 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			? sorted
 					.map((line) => {
 						const has = flt(line.earned) > 0;
-						const actualHtml = `<a href="#" class="sme-pts-link" data-visit-metric="${frappe.utils.escape_html(
+						const yearlyRow = line.score_mode && line.score_mode !== "Monthly";
+						const yearlyFrom = yearlyRow
+							? (this.data && this.data.ytd_from) ||
+							  frappe.tif_customization.sme_kpi_fiscal_start(
+									(this.data && this.data.to_date) || this.get_filters().to_date,
+									(this.data && this.data.from_date) || this.get_filters().from_date
+							  )
+							: "";
+						const actualHtml = `<a href="#" class="sme-pts-link" data-sme-kpi="1" ${yearlyFrom ? `data-visit-from="${frappe.utils.escape_html(yearlyFrom)}"` : ""} data-visit-metric="${frappe.utils.escape_html(
 							line.metric || line.key
 						)}" data-visit-staff="${frappe.utils.escape_html(staff)}">${this.fmt_plain(
 							line.actual,
@@ -3035,7 +3047,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						const actualN = this.fmt_plain(line.actual, flt(line.actual) % 1 ? 2 : 0);
 						const calc = line.points == null ? "—" : `${actualN} × ${ptsEach}`;
 						return `<tr class="${has ? "sme-pts-row--hit" : "sme-pts-row--zero"}">
-					<td>${frappe.utils.escape_html(line.label || line.key)}</td>
+					<td>${frappe.utils.escape_html(line.label || line.key)}${yearlyRow ? ` <small class="text-muted">(${__("Fiscal YTD")})</small>` : ""}</td>
 					<td class="sme-pts-num">${actualHtml}</td>
 					<td class="sme-pts-num">${calc}</td>
 					<td class="sme-pts-num sme-pts-earned">${this.fmt_plain(line.earned)}</td>
