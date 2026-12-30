@@ -107,7 +107,7 @@ frappe.pages["hr-dashboard"].on_page_load = function (wrapper) {
 								<div class="tif-card tif-card--clickable" data-card="special_education_staff" title="Click for detail">
 									<div class="tif-card__label">Special Education Staff</div>
 									<div class="tif-card__value">—</div>
-									<div class="tif-card__hint">Center + S.EDU</div>
+									<div class="tif-card__hint">Special Education Services</div>
 								</div>
 								<div class="tif-card tif-card--clickable" data-card="emp_full_time_permanent" title="Click for detail">
 									<div class="tif-card__label">Full Time Permanent</div>

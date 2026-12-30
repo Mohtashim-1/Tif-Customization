@@ -269,10 +269,9 @@ def _build_section_users_wise(rows):
 	return sorted(section_list, key=lambda item: (-item["total_reports"], item["section"].lower()))
 
 
-# Special Education Center (Mehmoodabad) — same departments as HR Dashboard.
+# Special Education Services (Mehmoodabad) — same departments as HR Dashboard.
 MEHMOODABAD_DEPARTMENTS = (
-	"Special Education Center - TIF",
-	"Special Education S.EDU - TIF",
+	"Special Education Services - TIF",
 )
 
 

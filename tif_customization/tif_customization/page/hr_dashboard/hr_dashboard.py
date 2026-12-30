@@ -13,8 +13,7 @@ EA_TABLE = "`tabEmployee Attendance`"
 
 # Shown on a separate KPI; excluded from Active Employees headcount.
 SPECIAL_EDUCATION_DEPARTMENTS = (
-	"Special Education Center - TIF",
-	"Special Education S.EDU - TIF",
+	"Special Education Services - TIF",
 )
 
 
@@ -1500,7 +1499,7 @@ def _count_active_employees(company, branch, department):
 
 
 def _count_special_education_staff(company, branch, department):
-	"""Active employees in Special Education Center / S.EDU departments."""
+	"""Active employees in the Special Education Services department."""
 	if not frappe.db.table_exists("Employee"):
 		return 0
 	where_sql, params = _emp_filters_sql(company, branch, department)
