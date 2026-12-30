@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 
 import frappe
-from frappe.utils import getdate, today
+from frappe.utils import cint, getdate, today
 
 ONSITE_MODES = ("onsite", "in-person", "in person")
 
@@ -108,6 +108,86 @@ def _session_province(city, city_province, staff):
 	return (city_province or "").strip() or (staff.get("fo_province") or "").strip()
 
 
+def _person(name, phone, email, institute):
+	return {
+		"name": (name or "").strip(),
+		"contact": " · ".join(x.strip() for x in (phone, email) if (x or "").strip()),
+		"institute": (institute or "").strip(),
+	}
+
+
+def _session_people(rows, from_date, to_date, today_d):
+	"""Participants per session, counted the way the Teacher Training Dashboard counts them.
+
+	Each session takes the larger of its recorded attendance and the Field Visit
+	attendees the dashboard attaches to it. Returns {session: (count, [people])}.
+	"""
+	from tif_customization.tif_customization.page.teacher_training_dashboard.teacher_training_dashboard import (
+		_field_visit_participants,
+		_session_for_fv_attendee,
+		_status,
+	)
+
+	if not rows:
+		return {}
+	names = tuple(r.name for r in rows)
+	marked, present = set(), {}
+	if frappe.db.table_exists("Upcoming Training Attendance"):
+		for a in frappe.db.sql(
+			"""
+			SELECT parent, participant_name, phone, email, institute, attendance_status
+			FROM `tabUpcoming Training Attendance`
+			WHERE parent IN %(names)s
+			ORDER BY parent, idx
+			""",
+			{"names": names},
+			as_dict=True,
+		):
+			marked.add(a.parent)
+			if (a.attendance_status or "").lower() == "present":
+				present.setdefault(a.parent, []).append(
+					_person(a.participant_name, a.phone, a.email, a.institute)
+				)
+
+	# Matching depends on every session held that day, including online and non-SME ones.
+	days = {str(r.training_date) for r in rows}
+	attendees = [
+		a
+		for a in _field_visit_participants(from_date, to_date)
+		if str(a.training_date or "")[:10] in days
+	]
+	from_visits = {}
+	if attendees:
+		same_days = [
+			{"name": s.name, "date": str(s.training_date), "trainer": " ".join((s.trainer_name or "").split())}
+			for s in frappe.db.sql(
+				"""
+				SELECT name, training_date, schedule_status, trainer_name
+				FROM `tabUpcoming Training`
+				WHERE IFNULL(docstatus, 0) < 2 AND training_date IN %(days)s
+				ORDER BY training_date, training_time
+				""",
+				{"days": tuple({str(a.training_date)[:10] for a in attendees})},
+				as_dict=True,
+			)
+			if _status(s, today_d) != "cancelled"
+		]
+		for a in attendees:
+			hit = _session_for_fv_attendee(a, same_days)
+			if hit:
+				from_visits.setdefault(hit["name"], []).append(
+					_person(a.attendee_name, a.contact_number, a.email, a.school_organization)
+				)
+
+	out = {}
+	for r in rows:
+		people = present.get(r.name, [])
+		count = len(people) if r.name in marked else cint(r.attendance_count)
+		visits = from_visits.get(r.name, [])
+		out[r.name] = (len(visits), visits) if len(visits) > count else (count, people)
+	return out
+
+
 def get_sme_onsite_sessions(staff_rows, from_date, to_date, province=None, city=None):
 	"""Non-cancelled onsite sessions (all departments) whose trainer is on `staff_rows`."""
 	if not staff_rows or not frappe.db.table_exists("Upcoming Training"):
@@ -123,7 +203,7 @@ def get_sme_onsite_sessions(staff_rows, from_date, to_date, province=None, city=
 		"""
 		SELECT u.name, u.type, u.training_date, u.schedule_status, u.training_type,
 			u.workshop_topic, u.program, u.mode_of_training, u.school_name, u.tag_school,
-			u.city, u.department_training, u.trainer_name,
+			u.city, u.department_training, u.trainer_name, u.attendance_count,
 			c.province AS city_province
 		FROM `tabUpcoming Training` u
 		LEFT JOIN `tabCity` c ON c.name = u.city
@@ -158,6 +238,7 @@ def get_sme_onsite_sessions(staff_rows, from_date, to_date, province=None, city=
 		matched.append((r, staff, status, r_city, r_province))
 
 	titles = _customer_titles([m[0].tag_school for m in matched])
+	people = _session_people([m[0] for m in matched], from_date, to_date, today_d)
 	can_open = frappe.has_permission("Upcoming Training", "read")
 	return [
 		{
@@ -170,6 +251,8 @@ def get_sme_onsite_sessions(staff_rows, from_date, to_date, province=None, city=
 			"province": r_province,
 			"department": (r.department_training or "").strip(),
 			"status": status.replace("_", " ").title(),
+			"participants": people[r.name][0],
+			"attendees": people[r.name][1],
 			"url": f"/app/upcoming-training/{r.name}" if can_open else "",
 		}
 		for r, staff, status, r_city, r_province in matched

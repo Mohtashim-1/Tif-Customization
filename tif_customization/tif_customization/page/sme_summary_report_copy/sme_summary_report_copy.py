@@ -782,6 +782,11 @@ def _get_report_data(filters):
 		"label": _("Workshop"),
 		"sessions": workshop_sessions,
 	}
+	# Onsite Workshop Participants card: participants of those same sessions.
+	outcome_fy.setdefault(
+		"workshop_registration",
+		{"yearly_min": 0, "metric": "workshop_registration", "label": _("Onsite Workshop Participants")},
+	)["actual"] = sum(s["participants"] for s in workshop_sessions)
 	outcome_fy_label = f"{outcome_fy_from.strftime('%d-%b-%Y')} → {outcome_fy_to.strftime('%d-%b-%Y')}"
 	# Outcomes card = full FY (1 July→today). Overview card uses kpis.new_schools_period (Visit From→To).
 	fy_new_schools = dict(outcome_fy.get("new_schools") or {})

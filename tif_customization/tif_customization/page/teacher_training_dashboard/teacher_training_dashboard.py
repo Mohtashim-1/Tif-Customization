@@ -787,6 +787,16 @@ def _fy_bounds(fy):
 	return fy, getdate(f"{fy}-07-01"), getdate(f"{fy + 1}-06-30")
 
 
+def _session_for_fv_attendee(attendee, sessions):
+	"""Field Visit attendees: attach to the one session on that date run by the same trainer."""
+	day = str(attendee.training_date or "")[:10]
+	same_day = [s for s in sessions if s["date"] == day]
+	hits = [s for s in same_day if _trainers_match(attendee.trainer_name, s["trainer"])]
+	if len(hits) != 1 and len(same_day) == 1:
+		hits = same_day
+	return hits[0] if len(hits) == 1 else None
+
+
 @frappe.whitelist()
 def get_overview(fy=None, department=None, from_date=None, to_date=None):
 	_check()
@@ -852,17 +862,13 @@ def get_overview(fy=None, department=None, from_date=None, to_date=None):
 			}
 		)
 
-	# Field Visit attendees: attach to the one session on that date run by the same trainer
 	fv_total, fv_unmatched = 0, []
 	for a in _field_visit_participants(from_date, to_date):
 		fv_total += 1
 		day = str(a.training_date or "")[:10]
-		same_day = [s for s in sessions if s["date"] == day]
-		hits = [s for s in same_day if _trainers_match(a.trainer_name, s["trainer"])]
-		if len(hits) != 1 and len(same_day) == 1:
-			hits = same_day
-		if len(hits) == 1:
-			hits[0]["fv"] += 1
+		hit = _session_for_fv_attendee(a, sessions)
+		if hit:
+			hit["fv"] += 1
 		else:
 			fv_unmatched.append({"date": day, "trainer": " ".join((a.trainer_name or "").split())})
 

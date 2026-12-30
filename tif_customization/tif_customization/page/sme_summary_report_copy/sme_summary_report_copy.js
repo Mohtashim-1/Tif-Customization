@@ -807,7 +807,14 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 								data.outcome_fy_label || __("1 July to date"),
 							]),
 						},
-						card,
+						{
+							...card,
+							metric: "",
+							cardKind: "sme_onsite_participants",
+							hint: __("Participants of onsite sessions · Teacher Training Dashboard · {0}", [
+								data.outcome_fy_label || __("1 July to date"),
+							]),
+						},
 					];
 				}
 				return [card];
@@ -1389,6 +1396,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			else if (kind === "total_schools_by_province") me.show_total_schools_by_province();
 			else if (kind === "schools_monthly") me.show_schools_monthly_breakup();
 			else if (kind === "sme_onsite_sessions") me.show_sme_onsite_sessions();
+			else if (kind === "sme_onsite_participants") me.show_sme_onsite_sessions(true);
 		});
 
 		$root.on("click.smeSumExpense", "[data-expense-detail]", function (e) {
@@ -1413,22 +1421,41 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		return __("{0}: {1}", [label, cint(count || 0)]);
 	}
 
-	show_sme_onsite_sessions() {
+	show_sme_onsite_sessions(withParticipants = false) {
 		const data = this.data || {};
-		const sessions = ((data.outcome_fy || {}).workshop_conducted || {}).sessions || [];
+		const allSessions = ((data.outcome_fy || {}).workshop_conducted || {}).sessions || [];
+		const sessions = withParticipants ? allSessions.filter((s) => cint(s.participants) > 0) : allSessions;
+		const weight = (s) => (withParticipants ? cint(s.participants) : 1);
+		const total = sessions.reduce((sum, s) => sum + weight(s), 0);
 		const esc = (v) => frappe.utils.escape_html(v || "—");
 		const cols = [
 			["date", __("Date")],
 			["sme", __("SME")],
 			["topic", __("Topic")],
-			["school", __("School")],
 			["city", __("City")],
 			["department", __("Department")],
-			["status", __("Status")],
+			withParticipants ? ["participants", __("Participants")] : ["status", __("Status")],
 		];
+		const peopleCols = [
+			["name", __("Participant")],
+			["contact", __("Contact")],
+			["institute", __("Institute")],
+		];
+		const table = (head, rows) => `
+			<div class="table-responsive" style="max-height:420px;overflow:auto;">
+				<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
+					<thead><tr>${head
+						.map(
+							([key, label]) =>
+								`<th${key === "participants" ? ' class="text-right"' : ""}>${label}</th>`
+						)
+						.join("")}</tr></thead>
+					<tbody>${rows}</tbody>
+				</table>
+			</div>`;
 
 		const counts = {};
-		sessions.forEach((s) => (counts[s.sme] = (counts[s.sme] || 0) + 1));
+		sessions.forEach((s) => (counts[s.sme] = (counts[s.sme] || 0) + weight(s)));
 		const summary = Object.entries(counts)
 			.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 			.map(
@@ -1439,65 +1466,78 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			)
 			.join("");
 
+		const cell = (s, key) => {
+			if (key === "date") {
+				const day = esc(frappe.datetime.str_to_user(s.date));
+				return `<td style="white-space:nowrap;">${
+					s.url ? `<a href="${esc(s.url)}" target="_blank">${day}</a>` : day
+				}</td>`;
+			}
+			if (key === "participants") {
+				return `<td class="text-right"><a href="#" data-session="${esc(s.name)}">${cint(
+					s.participants
+				).toLocaleString()}</a></td>`;
+			}
+			return `<td>${esc(s[key])}</td>`;
+		};
+		const emptyText = withParticipants
+			? __("No participants recorded for onsite SME sessions in this period")
+			: __("No onsite sessions by SMEs in this period");
 		const body = sessions.length
 			? sessions
-					.map((s) => {
-						const day = esc(frappe.datetime.str_to_user(s.date));
-						const cells = cols
-							.map(([key]) =>
-								key === "date"
-									? `<td style="white-space:nowrap;">${
-											s.url ? `<a href="${esc(s.url)}" target="_blank">${day}</a>` : day
-										}</td>`
-									: `<td>${esc(s[key])}</td>`
-							)
-							.join("");
-						return `<tr data-sme="${esc(s.sme)}">${cells}</tr>`;
-					})
+					.map(
+						(s) =>
+							`<tr data-sme="${esc(s.sme)}">${cols.map(([key]) => cell(s, key)).join("")}</tr>`
+					)
 					.join("")
-			: `<tr><td colspan="${cols.length}" class="text-muted text-center">${__(
-					"No onsite sessions by SMEs in this period"
-				)}</td></tr>`;
+			: `<tr><td colspan="${cols.length}" class="text-muted text-center">${emptyText}</td></tr>`;
+
+		const intro = withParticipants
+			? __(
+					"Participants of onsite SME sessions, counted as on the Teacher Training Dashboard. {0} of {1} sessions have attendance recorded. Click a number to see the participants.",
+					[sessions.length, allSessions.length]
+				)
+			: __(
+					"Onsite sessions from the Teacher Training Dashboard where the trainer is an SME or supervisor. Cancelled sessions are excluded."
+				);
 
 		this._pending_card_title = {
 			label: (this._pending_card_title && this._pending_card_title.label) || "",
-			count: sessions.length,
+			count: total,
 		};
+		const title = this.card_dialog_title(
+			withParticipants ? __("Onsite Workshop Participants") : __("Workshop Conducted through SME (Onsite)"),
+			total
+		);
+		let openSession = null;
 		const d = new frappe.ui.Dialog({
-			title: this.card_dialog_title(__("Workshop Conducted through SME (Onsite)"), sessions.length),
+			title,
 			size: "extra-large",
 			fields: [{ fieldtype: "HTML", fieldname: "html" }],
 			primary_action_label: __("Close"),
 			primary_action: () => d.hide(),
 			secondary_action_label: __("Export Excel"),
 			secondary_action: () => {
-				if (frappe.tif_customization && frappe.tif_customization.export_rows_excel) {
+				if (!(frappe.tif_customization && frappe.tif_customization.export_rows_excel)) return;
+				const range = `${data.outcome_fy_from}-${data.outcome_fy_to}`;
+				if (openSession) {
 					frappe.tif_customization.export_rows_excel(
-						`sme-onsite-sessions-${data.outcome_fy_from}-${data.outcome_fy_to}`,
-						[__("Session"), ...cols.map(([, label]) => label), __("Province")],
-						sessions.map((s) => [s.name, ...cols.map(([key]) => s[key] || ""), s.province || ""])
+						`sme-onsite-participants-${openSession.name}`,
+						peopleCols.map(([, label]) => label),
+						(openSession.attendees || []).map((p) => peopleCols.map(([key]) => p[key] || ""))
 					);
+					return;
 				}
+				frappe.tif_customization.export_rows_excel(
+					`${withParticipants ? "sme-onsite-participants" : "sme-onsite-sessions"}-${range}`,
+					[__("Session"), ...cols.map(([, label]) => label), __("Province")],
+					sessions.map((s) => [s.name, ...cols.map(([key]) => s[key] || ""), s.province || ""])
+				);
 			},
 		});
 		const $wrap = d.fields_dict.html.$wrapper;
-		$wrap.html(`
-			<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
-				${__("Onsite sessions from the Teacher Training Dashboard where the trainer is an SME or supervisor. Cancelled sessions are excluded.")}
-				<br>${__("Period")}: <strong>${esc(data.outcome_fy_label)}</strong>
-			</p>
-			<div style="margin-bottom:6px;">${summary}</div>
-			<div class="table-responsive" style="max-height:420px;overflow:auto;">
-				<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
-					<thead><tr>${cols.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead>
-					<tbody>${body}</tbody>
-				</table>
-			</div>
-		`);
 		let selected = "";
-		$wrap.on("click", "button[data-sme]", function () {
-			const name = $(this).attr("data-sme");
-			selected = selected === name ? "" : name;
+		const applyFilter = () => {
 			$wrap.find("button[data-sme]").each(function () {
 				const on = $(this).attr("data-sme") === selected;
 				$(this).toggleClass("btn-primary", on).toggleClass("btn-default", !on);
@@ -1505,7 +1545,56 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			$wrap.find("tr[data-sme]").each(function () {
 				$(this).toggle(!selected || $(this).attr("data-sme") === selected);
 			});
+		};
+		const showSessions = () => {
+			openSession = null;
+			d.set_title(title);
+			$wrap.html(`
+				<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
+					${intro}
+					<br>${__("Period")}: <strong>${esc(data.outcome_fy_label)}</strong>
+				</p>
+				<div style="margin-bottom:6px;">${summary}</div>
+				${table(cols, body)}
+			`);
+			applyFilter();
+		};
+		const showPeople = (s) => {
+			openSession = s;
+			const people = s.attendees || [];
+			d.set_title(this.card_dialog_title(s.topic || s.name, cint(s.participants)));
+			const rows = people.length
+				? people
+						.map((p) => `<tr>${peopleCols.map(([key]) => `<td>${esc(p[key])}</td>`).join("")}</tr>`)
+						.join("")
+				: `<tr><td colspan="${peopleCols.length}" class="text-muted text-center">${__(
+						"This session records {0} participants without names.",
+						[cint(s.participants)]
+					)}</td></tr>`;
+			$wrap.html(`
+				<p style="font-size:12px;margin-bottom:10px;">
+					<a href="#" data-back="1">${__("← Sessions")}</a>
+					&nbsp;·&nbsp; ${esc(s.sme)} &nbsp;·&nbsp; ${esc(frappe.datetime.str_to_user(s.date))}
+					&nbsp;·&nbsp; ${esc(s.city)}
+				</p>
+				${table(peopleCols, rows)}
+			`);
+		};
+		$wrap.on("click", "button[data-sme]", function () {
+			const name = $(this).attr("data-sme");
+			selected = selected === name ? "" : name;
+			applyFilter();
 		});
+		$wrap.on("click", "a[data-session]", function (e) {
+			e.preventDefault();
+			const s = sessions.find((row) => row.name === $(this).attr("data-session"));
+			if (s) showPeople(s);
+		});
+		$wrap.on("click", "a[data-back]", (e) => {
+			e.preventDefault();
+			showSessions();
+		});
+		showSessions();
 		d.show();
 	}
 
