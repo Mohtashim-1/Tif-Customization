@@ -80,6 +80,7 @@ def get_reports_workspace_menu():
 				}
 			)
 
+	_route_salary_slip_to_payroll_portal(sections)
 	_inject_portal_links(sections)
 	_filter_program_links(sections)
 
@@ -100,6 +101,22 @@ def get_reports_workspace_menu():
 			result.append(section)
 
 	return result
+
+
+def _route_salary_slip_to_payroll_portal(sections):
+	"""Open the Payroll Portal from the Salary Slip link for users allowed into it.
+
+	Other employees keep the Salary Slip list, where they see their own slips.
+	"""
+	from tif_customization.tif_customization.api.payroll_portal import PORTAL_ROLES
+
+	user = frappe.session.user
+	if user != "Administrator" and not (set(frappe.get_roles(user)) & PORTAL_ROLES):
+		return
+	for section in sections.values():
+		for link in section["links"]:
+			if link["link_type"] == "DocType" and link["link_to"] == "Salary Slip":
+				link.update(link_type="URL", link_to="/payroll-portal", is_query_report=0)
 
 
 def _inject_portal_links(sections):
