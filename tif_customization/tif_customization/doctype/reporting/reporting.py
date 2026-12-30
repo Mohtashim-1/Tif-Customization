@@ -402,6 +402,13 @@ def _resolved_employee_user(emp):
 	"""Login used for daily Reporting: Employee User ID, else company email."""
 	return (emp.get("user_id") or emp.get("company_email") or "").strip()
 
+
+# Employees who are not expected to file daily Reporting.
+EXEMPT_EMPLOYEES = {
+	"HR-EMP-00058",  # Shahid Khan
+}
+
+
 def _expected_reporting_employees(section=None, employee_user=None):
 	filters = {"status": "Active"}
 	if section:
@@ -444,6 +451,7 @@ def _expected_reporting_employees(section=None, employee_user=None):
 		if r.user_id
 		and r.user_id in enabled
 		and r.name not in skip_employees
+		and r.name not in EXEMPT_EMPLOYEES
 		and r.user_id not in skip_users
 		and not _is_mehmoodabad_staff(r)
 		and not _is_skipped_employment_type(r.employment_type)
