@@ -134,7 +134,8 @@ class SmesTargetBasePage {
 	setup_filters() {
 		const today = frappe.datetime.get_today();
 		const fromDefault = frappe.datetime.month_start(today);
-		const route = frappe.get_route_options() || {};
+		const route = { ...(frappe.route_options || {}) };
+		frappe.route_options = null;
 
 		this.filters = {
 			staff: this.make_filter({
