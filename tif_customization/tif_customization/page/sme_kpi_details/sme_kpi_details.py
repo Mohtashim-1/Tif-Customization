@@ -88,7 +88,6 @@ VISIT_DETAIL_PARTS = (
 	{"key": "visit_marketing", "label": _("Marketing"), "metric": "marketing", "count_key": "new"},
 	{"key": "visit_monitoring", "label": _("Monitoring"), "metric": "monitoring", "count_key": "monitoring"},
 	{"key": "visit_followup", "label": _("Follow up"), "metric": "followup", "count_key": "followup"},
-	{"key": "visit_other", "label": _("Other"), "metric": "kpi_visits_other", "count_key": "other"},
 )
 
 # Active: schools where any book, workshop, or program is running (distinct school names).
@@ -353,7 +352,7 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 
 
 def _visit_type_counts(from_date, to_date, tokens):
-	"""Parts of the scored Visits row: Marketing, Monitoring, Follow up and other visit types."""
+	"""Parts of the scored Visits row: Marketing, Monitoring and Follow up."""
 	counts = {}
 	for part in VISIT_DETAIL_PARTS:
 		metric = part["metric"]
@@ -373,8 +372,6 @@ def _activity_rows_for_detail(rows, from_date, to_date, tokens):
 	category = visits_row.get("category") or _("Core Responsibility")
 	visit_rows = []
 	for part in VISIT_DETAIL_PARTS:
-		if part["count_key"] == "other" and not counts.get("other"):
-			continue
 		visit_rows.append(
 			{
 				"key": part["key"],
@@ -747,7 +744,7 @@ def _fiscal_month_rows(staff, tokens, officer, sheet, fy_start):
 def _footnotes():
 	return [
 		_("Only submitted Field Visits are counted. Draft documents are excluded."),
-		_("Visits excludes workshops, meetings and official tasks, which earn points on their own rows."),
+		_("Visits counts only Marketing, Follow up and Monitoring visits."),
 		_("Working days exclude each SME's weekly offs (from the shift Holiday List), holidays, approved leave and days outside employment."),
 		_(
 			"Activity % = period points ÷ (working days × daily points). Daily points: Karachi {0}, Punjab {1}, Urban {2}, Rural {3}."

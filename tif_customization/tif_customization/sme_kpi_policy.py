@@ -13,7 +13,7 @@ POLICY_NOTE = (
 	"Monthly points = actual × Score Points, for rows whose Score Mode is Monthly. "
 	"Yearly rows do not add to monthly points. Yearly points = (Points Shown ÷ Yearly Target) × actual, "
 	"up to the Points Shown for that row. "
-	"The Visits row excludes workshops, meetings and official tasks, which earn points on their own rows. "
+	"The Visits row counts only Marketing, Follow up and Monitoring visits. "
 	"Expected monthly points = working days × Daily Target Points. "
 	"Working days exclude the employee's weekly offs (from the shift Holiday List), holidays, approved leave and days outside employment. "
 	"Overall % = Activity Weight × activity % + Outcome Weight × outcome %. "

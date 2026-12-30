@@ -142,7 +142,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 					<strong>Activity %</strong> = earned ÷ total points.
 					<strong>Overall %</strong> = 70% activity + 30% outcome, same as SME KPI Details.
 					<strong>KPI Activities</strong> are the Target Base counts that make up earned points
-					(visits, workshops, Ulama meetings, academic, etc.). Workshops, meetings and official tasks are not also scored as visits.
+					(visits, workshops, Ulama meetings, academic, etc.). Only Marketing, Follow up and Monitoring visits earn visit points.
 					Workshop score uses session count, not participant heads.
 					<strong>Expenses</strong> are recorded Field Visit travel cost plus submitted Expense Claims only.
 					If KM / travel cost was not entered, that visit adds Rs 0 — nothing is estimated.
@@ -589,7 +589,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 				<strong>${__("Visit numbers are clickable.")}</strong>
 				${__("Total Visits")} = ${__("every Submitted Field Visit")} (${__("Marketing, Meetings, M&E, Training, Academic / Other")}).
 				${__("Draft and Cancelled are excluded.")}.
-				${__("KPI Activities")} = ${__("Target Base counts that earn points")}. ${__("Earned points score each workshop, meeting and official task once, so they are left out of the scored Visits count")}.
+				${__("KPI Activities")} = ${__("Target Base counts that earn points")}. ${__("Only Marketing, Follow up and Monitoring visits earn visit points")}.
 				${__("Click a visit number to open Field Visits. Click Total Points / Earned Points / Overall % to see the Target Base breakdown.")}
 			</div>
 			<div class="sme-sum-meta">
@@ -1043,7 +1043,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 						<div class="sme-pts-card__hint">${row ? this.kpi_weight_label(data) : __("Average of SMEs with a target, excluding former staff with no points")}</div>
 					</div>
 				</div>
-				<p class="sme-pts-note">${__("Green rows earned points. The Visits row leaves out workshops, meetings and official tasks. A teachers training session held during an M&E visit also earns training points. Click an Actual number to open those Field Visits.")}</p>
+				<p class="sme-pts-note">${__("Green rows earned points. The Visits row counts only Marketing, Follow up and Monitoring visits. A teachers training session held during an M&E visit also earns training points. Click an Actual number to open those Field Visits.")}</p>
 				<div class="sme-pts-table-wrap">
 					<table class="sme-pts-table">
 						<thead>

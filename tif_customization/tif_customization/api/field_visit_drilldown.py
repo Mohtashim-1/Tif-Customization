@@ -22,7 +22,6 @@ from tif_customization.tif_customization.model_school import department_count_sq
 METRIC_LABELS = {
 	"visits": _("Total Field Visits"),
 	"kpi_visits": _("KPI Visits"),
-	"kpi_visits_other": _("Other KPI Visits"),
 	"all": _("Total Field Visits"),
 	"total": _("Total Field Visits"),
 	"marketing": _("Marketing Visits"),
@@ -208,28 +207,9 @@ def registered_school_sql(alias: str = "fv") -> str:
 	)"""
 
 
-# Activity types that earn points on their own monthly SME KPI row.
-KPI_OWN_ROW_TYPES = (
-	"Training",
-	"Workshop",
-	"Workshop Conducted",
-	"Workshop Arranged",
-	"Meeting",
-	"Meeting with Ulama and Educationist",
-	"Teachers Training Meeting",
-	"Headoffice/ Regional Office/ Out of Station Visit",
-	"Academic Task",
-	"Academic",
-	"Academic / Other Official Tasks",
-	"Other Official Tasks",
-	"Internal Meeting",
-)
-
-
 def kpi_visits_sql(alias: str = "fv") -> str:
-	"""Visits scored on the SME KPI Visits row. Activities with their own row are not counted twice."""
-	types = ", ".join(f"'{t}'" for t in KPI_OWN_ROW_TYPES)
-	return f"IFNULL({alias}.type, '') NOT IN ({types})"
+	"""Visits scored on the SME KPI Visits row: Marketing, Follow up and Monitoring only."""
+	return f"({school_field_visit_type_sql(alias)})"
 
 
 def _metric_condition(metric: str, alias: str = "fv") -> str:
@@ -237,8 +217,6 @@ def _metric_condition(metric: str, alias: str = "fv") -> str:
 	m = (metric or "visits").strip().lower()
 	if m == "kpi_visits":
 		return kpi_visits_sql(a)
-	if m == "kpi_visits_other":
-		return f"({kpi_visits_sql(a)}) AND NOT IFNULL(({school_field_visit_type_sql(a)}), 0)"
 	if m in ("visits", "all", "total"):
 		return "1=1"
 	if m == "visited_days":

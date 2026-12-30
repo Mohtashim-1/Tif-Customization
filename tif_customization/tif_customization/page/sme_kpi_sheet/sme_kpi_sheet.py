@@ -419,7 +419,7 @@ def get_report_data(filters=None):
 			_("* Model School A: Affiliated with at least one Program of 3 departments."),
 			_("** Model School B: Affiliated with at least one Program of 2 departments."),
 			_("*** Total expected targets points depends on total no of working days."),
-			_("Visits (first KPI row) excludes workshops, meetings and official tasks, which earn points on their own rows. Total visits above still counts every Field Visit. Click any Actual Activities number to see those documents."),
+			_("Visits (first KPI row) counts only Marketing, Follow up and Monitoring visits. Total visits above still counts every Field Visit. Click any Actual Activities number to see those documents."),
 			_("Working days exclude each SME's weekly offs, holidays, approved leave and days outside employment."),
 		],
 	}

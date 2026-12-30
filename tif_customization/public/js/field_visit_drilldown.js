@@ -289,7 +289,7 @@ frappe.tif_customization.format_visit_remarks = function (remarks) {
 
 frappe.tif_customization.sme_kpi_drilldown_flag = function (metric) {
 	return [
-		"visits", "kpi_visits", "kpi_visits_other", "half_day_workshop", "full_day_session", "meeting_ulama",
+		"visits", "kpi_visits", "half_day_workshop", "full_day_session", "meeting_ulama",
 		"teachers_training_meeting", "headoffice_visit", "academic_task", "other_official",
 		"enrolment", "quiz", "co_curricular", "new_school_registration", "new_schools",
 		"workshop_registration", "volunteers", "model_school_a", "model_school_b",

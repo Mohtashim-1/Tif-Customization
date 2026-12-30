@@ -169,7 +169,7 @@ def get_report_data(filters=None):
 			_("** Model School B: Affiliated with at least one Program of 2 departments."),
 			_("Total expected target points depend on total number of working days."),
 			_("Officer Type / Division selects which Excel sheet targets apply (Karachi / Urban / Rural)."),
-			_("Visits excludes workshops, meetings and official tasks, which earn points on their own rows. Total visits above still counts every Field Visit. Click any Act number to see those documents."),
+			_("Visits counts only Marketing, Follow up and Monitoring visits. Total visits above still counts every Field Visit. Click any Act number to see those documents."),
 			_("Working days exclude each SME's weekly offs, holidays, approved leave and days outside employment."),
 		],
 		"reward_note": _("Highest % Achiever {0}-{1}: Cash Reward with Shield").format(
@@ -489,7 +489,7 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 		staff_params,
 	)
 
-	# Scored visits exclude activity types that already earn points on their own row.
+	# Only Marketing, Follow up and Monitoring visits earn visit points.
 	counts["visits"] = _scalar_count(
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit` fv

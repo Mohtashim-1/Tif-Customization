@@ -108,4 +108,15 @@ frappe.pages["individual-attendance-sheet-range"].on_page_load = function (wrapp
 
 	previewBtn.on("click", () => fetch_html());
 	printBtn.on("click", () => print_html());
+
+	// Allow direct links: ?employee=HR-EMP-00001&from_date=2026-07-01&to_date=2026-12-30
+	const params = new URLSearchParams(window.location.search);
+	if (params.get("employee")) {
+		frappe.route_options = null;
+		Promise.all([
+			employeeField.set_value(params.get("employee")),
+			params.get("from_date") && fromField.set_value(params.get("from_date")),
+			params.get("to_date") && toField.set_value(params.get("to_date")),
+		]).then(() => fetch_html());
+	}
 };
