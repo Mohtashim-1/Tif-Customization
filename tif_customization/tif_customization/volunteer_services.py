@@ -16,6 +16,8 @@ AUDIO_VIDEO = "Audio / Video Editing"
 GRAPHIC_DESIGNER = "Graphic Designer"
 TRANSPORTATION = "Transportation with Vehicle"
 SPACE_PROVIDER = "Space Provider (Training / Official Use)"
+IT_SUPPORT = "IT Support"
+GENERAL = "General Volunteer"
 
 SERVICES = (
 	PROOFREADER,
@@ -28,6 +30,8 @@ SERVICES = (
 	GRAPHIC_DESIGNER,
 	TRANSPORTATION,
 	SPACE_PROVIDER,
+	IT_SUPPORT,
+	GENERAL,
 )
 
 OUTSIDE_PAKISTAN = "Outside Pakistan"
@@ -57,8 +61,30 @@ _ALIASES.update(
 		"video editing": AUDIO_VIDEO,
 		"audio/video editing": AUDIO_VIDEO,
 		"space provider": SPACE_PROVIDER,
+		"technical support": IT_SUPPORT,
 	}
 )
+
+# Keywords for free-text answers typed by field staff.
+_KEYWORDS = [
+	(service, re.compile(pattern, re.I))
+	for service, pattern in (
+		(PROOFREADER, r"\bproof[\s-]?read"),
+		(TYPIST, r"\b(typist|typing|data entry)\b"),
+		(
+			EVENT_ORGANIZATION,
+			r"\bevents?\s*(organi[sz]|manag|arrang|plan)|\b(organi[sz]|arrang)\w*\s+(the\s+)?events?\b",
+		),
+		(DIGITAL_MARKETING, r"\b(digital|online)\s+marketing\b|\bsocial media\b"),
+		(FIELD_MARKETING, r"\bfield\s+(marketing|work)\b|\btrain(ing|ings|er|ers)\b|\btrain\s+teachers\b"),
+		(WEB, r"\bweb\s*(site\s*)?(design|develop)"),
+		(AUDIO_VIDEO, r"\b(audio|video)\s*(edit|produc|record)"),
+		(GRAPHIC_DESIGNER, r"\bgraphics?\s+design"),
+		(TRANSPORTATION, r"\btransport|\b(own|with)\s+(a\s+)?(vehicle|car)\b"),
+		(SPACE_PROVIDER, r"\bspace\s+provid|\bprovid\w*\s+(a\s+)?(space|venue|hall)\b"),
+		(IT_SUPPORT, r"\b(it|technical|computer|tech)\s+(support|services?|assistance)\b"),
+	)
+]
 
 
 def split_services(raw):
@@ -102,9 +128,32 @@ def _ordered(labels):
 	return sorted(out, key=lambda s: rank.get(s, len(SERVICES)))
 
 
-def normalize_services(raw):
-	"""Map known answers to standard categories; keep free text as written."""
-	return _ordered(canonical_service(p) or p for p in split_services(raw))
+def classify_services(raw):
+	"""Map any Service Offered answer to standard categories.
+
+	Known answers map directly. Free text is matched by keyword as a whole, so a
+	sentence is never split into fragments. Anything else is "General Volunteer".
+	"""
+	found, free = [], []
+	for part in split_services(raw):
+		service = canonical_service(part)
+		if service:
+			found.append(service)
+		else:
+			free.append(part)
+	if free:
+		text = " ".join(free)
+		matched = [service for service, pattern in _KEYWORDS if pattern.search(text)]
+		if SPACE_PROVIDER in matched and FIELD_MARKETING in matched:
+			# "provide space for training" is only a venue offer
+			matched.remove(FIELD_MARKETING)
+		found.extend(matched)
+	return _ordered(s for s in found if s != GENERAL) or [GENERAL]
+
+
+def has_free_text(raw):
+	"""True when the answer holds wording the standard categories do not keep."""
+	return any(not canonical_service(p) and not is_empty_answer(p) for p in split_services(raw))
 
 
 def is_empty_answer(text):

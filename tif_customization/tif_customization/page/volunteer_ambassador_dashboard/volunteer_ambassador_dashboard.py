@@ -14,7 +14,14 @@ from tif_customization.tif_customization.field_visit_permissions import (
 	staff_match_sql,
 	visit_day_sql,
 )
-from tif_customization.tif_customization.volunteer_services import normalize_services
+from tif_customization.tif_customization.volunteer_services import (
+	GENERAL,
+	canonical_service,
+	classify_services,
+	has_free_text,
+	is_empty_answer,
+	split_services,
+)
 
 KIND_META = {
 	"volunteer": {
@@ -106,7 +113,7 @@ def get_dashboard_data(filters=None, kind=None):
 		"by_city": _group_single(rows, "city"),
 		"by_officer": _group_single(rows, "officer"),
 		"by_school": _group_single(rows, "school"),
-		"by_service": _group_by_service(rows, []),
+		"by_service": _group_by_service(rows, []) if kind == "volunteer" else _group_by_service([], rows),
 		"rows": rows[:500],
 	}
 
@@ -115,7 +122,7 @@ def _fetch_rows(kind, province, city, staff):
 	meta = KIND_META[kind]
 	if not frappe.db.exists("DocType", meta["child_doctype"]):
 		return []
-	return _rows(
+	rows = _rows(
 		meta["child_doctype"],
 		meta["parentfield"],
 		meta["visit_type"],
@@ -125,6 +132,17 @@ def _fetch_rows(kind, province, city, staff):
 		name_field=meta["name_field"],
 		form_field=meta["form_field"],
 	)
+	return _standardize_services(rows) if kind == "volunteer" else rows
+
+
+def _standardize_services(rows):
+	"""Show standard categories; keep any free-text wording in remarks."""
+	for r in rows:
+		raw = r["contribution"]
+		if has_free_text(raw) and raw.lower() not in r["remarks"].lower():
+			r["remarks"] = "\n".join(filter(None, [r["remarks"], f"Service offered: {raw}"]))
+		r["contribution"] = ", ".join(classify_services(raw))
+	return rows
 
 
 def _rows(child_doctype, parentfield, visit_type, province, city, staff, name_field, form_field):
@@ -295,34 +313,40 @@ def _group_counts(volunteers, ambassadors, key):
 	return rows[:25]
 
 
-def _service_tokens(raw):
-	"""Split Service Offered text into labels for the summary table.
-
-	Known variants collapse into one standard category (e.g. "Typist (Urdu),
-	Typist (English)" counts once as "Typist").
-	"""
-	out = []
-	for bit in normalize_services(raw):
+def _ambassador_service_tokens(raw):
+	"""Ambassador answers have no standard list: split short lists, keep sentences whole."""
+	text = (raw or "").strip()
+	if is_empty_answer(text):
+		return []
+	parts = split_services(text)
+	if len(parts) > 1 and any(len(p.split()) > 5 for p in parts):
+		parts = [text]
+	out, seen = [], set()
+	for part in parts:
+		bit = canonical_service(part) or part
 		if len(bit) > 80:
 			bit = bit[:77].rstrip() + "…"
-		if bit.lower() not in {o.lower() for o in out}:
+		if bit.lower() not in seen:
+			seen.add(bit.lower())
 			out.append(bit)
 	return out
 
 
 def _group_by_service(volunteers, ambassadors=None):
-	"""Aggregate by Service Offered (contribution). Count each listed service once per person."""
+	"""Aggregate by Service Offered (contribution). Count each service once per person."""
 	bucket = {}
 	for kind, rows in (("volunteers", volunteers or []), ("ambassadors", ambassadors or [])):
 		for r in rows:
-			tokens = _service_tokens(r.get("contribution"))
-			if not tokens:
-				tokens = ["—"]
+			raw = r.get("contribution")
+			tokens = classify_services(raw) if kind == "volunteers" else _ambassador_service_tokens(raw)
 			for label in tokens:
 				slot = bucket.setdefault(label.lower(), {"label": label, "volunteers": 0, "ambassadors": 0})
 				slot[kind] += 1
 	rows = list(bucket.values())
-	rows.sort(key=lambda x: (-(x["volunteers"] + x["ambassadors"]), x["label"].lower()))
+	# Catch-all group always last
+	rows.sort(
+		key=lambda x: (x["label"] == GENERAL, -(x["volunteers"] + x["ambassadors"]), x["label"].lower())
+	)
 	return rows[:25]
 
 

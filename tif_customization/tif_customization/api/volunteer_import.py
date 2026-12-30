@@ -21,7 +21,8 @@ from tif_customization.tif_customization.api.online_workshop_import import (
 )
 from tif_customization.tif_customization.volunteer_services import (
 	OUTSIDE_PAKISTAN,
-	normalize_services,
+	classify_services,
+	has_free_text,
 	services_from_form,
 )
 
@@ -411,10 +412,10 @@ def _row_from_mapped(mapped, raw):
 	services, details = services_from_form(
 		item.pop("_proofreader", ""), skills, item.pop("_other_skills", "")
 	)
-	if item.get("contribution") or services:
-		item["contribution"] = ", ".join(
-			normalize_services("; ".join([item.get("contribution", ""), *services]))
-		)
+	raw_contribution = item.get("contribution", "")
+	item["contribution"] = ", ".join(classify_services("; ".join([raw_contribution, *services])))
+	if has_free_text(raw_contribution):
+		details = "\n".join(filter(None, [details, f"Service offered: {raw_contribution}"]))
 	if details:
 		item["remarks"] = "\n".join(filter(None, [item.get("remarks"), details]))
 	other_occupation = item.pop("_other_occupation", "")
@@ -440,7 +441,7 @@ def download_volunteer_template():
 			"03001234567",
 			"example@email.com",
 			"Teacher",
-			"School outreach",
+			"Field Marketing & Training",
 			"Sindh",
 			"Karachi",
 			"Gulshan",
