@@ -97,6 +97,7 @@ def _upsert_from_child(row, visit_name, visit_date, officer, docstatus):
 		"Azad Jammu & Kashmir",
 		"Gilgit-Baltistan",
 		"Islamabad Capital Territory",
+		"Outside Pakistan",
 	}
 	if payload["province"] and payload["province"] not in valid_provinces:
 		payload["province"] = None

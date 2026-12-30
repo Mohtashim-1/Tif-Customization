@@ -14,6 +14,7 @@ from tif_customization.tif_customization.field_visit_permissions import (
 	staff_match_sql,
 	visit_day_sql,
 )
+from tif_customization.tif_customization.volunteer_services import normalize_services
 
 KIND_META = {
 	"volunteer": {
@@ -295,31 +296,17 @@ def _group_counts(volunteers, ambassadors, key):
 
 
 def _service_tokens(raw):
-	"""Split Service Offered text into short labels for the summary table.
+	"""Split Service Offered text into labels for the summary table.
 
-	Google Form / import values are often multi-select joined by commas or
-	semicolons (e.g. \"Typist (Urdu), Typist (English)\").
+	Known variants collapse into one standard category (e.g. "Typist (Urdu),
+	Typist (English)" counts once as "Typist").
 	"""
-	text = (raw or "").strip()
-	if not text:
-		return []
-	normalized = text.replace("\n", ",").replace(";", ",")
-	parts = []
-	for chunk in normalized.split(","):
-		bit = chunk.strip()
-		if not bit:
-			continue
+	out = []
+	for bit in normalize_services(raw):
 		if len(bit) > 80:
 			bit = bit[:77].rstrip() + "…"
-		parts.append(bit)
-	seen = set()
-	out = []
-	for p in parts:
-		key = p.lower()
-		if key in seen:
-			continue
-		seen.add(key)
-		out.append(p)
+		if bit.lower() not in {o.lower() for o in out}:
+			out.append(bit)
 	return out
 
 
@@ -332,7 +319,7 @@ def _group_by_service(volunteers, ambassadors=None):
 			if not tokens:
 				tokens = ["—"]
 			for label in tokens:
-				slot = bucket.setdefault(label, {"label": label, "volunteers": 0, "ambassadors": 0})
+				slot = bucket.setdefault(label.lower(), {"label": label, "volunteers": 0, "ambassadors": 0})
 				slot[kind] += 1
 	rows = list(bucket.values())
 	rows.sort(key=lambda x: (-(x["volunteers"] + x["ambassadors"]), x["label"].lower()))

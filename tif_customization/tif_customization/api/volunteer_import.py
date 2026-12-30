@@ -19,6 +19,11 @@ from tif_customization.tif_customization.api.online_workshop_import import (
 	_resolve_employee,
 	_resolve_field_officer,
 )
+from tif_customization.tif_customization.volunteer_services import (
+	OUTSIDE_PAKISTAN,
+	normalize_services,
+	services_from_form,
+)
 
 _MONTH_NAMES = (
 	"",
@@ -83,7 +88,11 @@ _HEADER_ALIASES = {
 	"contribution": "contribution",
 	"role": "contribution",
 	"what is he/she doing": "contribution",
-	"other skills": "contribution",
+	"service offered": "contribution",
+	"services offered": "contribution",
+	"other skills": "_other_skills",
+	"other occupation": "_other_occupation",
+	"country": "country",
 	"province": "province",
 	"city": "city",
 	"area": "area",
@@ -115,16 +124,13 @@ _HEADER_ALIASES = {
 	"employee": "employee",
 }
 
-# Google Form skill / availability columns → append into contribution
+# Google Form skill columns → standard Service Offered categories
 _SKILL_HEADER_HINTS = (
-	"proofreader",
 	"information technology",
 	"i.t",
 	"marketing",
 	"data entry",
 	"administration",
-	"other skills",
-	"other occupation",
 )
 
 
@@ -156,6 +162,12 @@ def _map_header(raw_header):
 		return "contact_number"
 	if h.startswith("email") or h == "e-mail":
 		return "email"
+	if h.startswith("other skill"):
+		return "_other_skills"
+	if h.startswith("other occupation"):
+		return "_other_occupation"
+	if h.startswith("proofread"):
+		return "_proofreader"
 	if "occupation" in h or h.startswith("profession") or h.startswith("job"):
 		return "profession"
 	if h.startswith("address") or "home address" in h:
@@ -192,7 +204,10 @@ PROVINCE_MAP = {
 	"islamabad": "Islamabad Capital Territory",
 	"islamabad capital territory": "Islamabad Capital Territory",
 	"ict": "Islamabad Capital Territory",
+	"outside pakistan": OUTSIDE_PAKISTAN,
 }
+
+_PAKISTAN_NAMES = ("pakistan", "pk", "pak", "پاکستان")
 
 
 def _can_import():
@@ -217,6 +232,7 @@ def _map_province(raw):
 		"Azad Jammu & Kashmir",
 		"Gilgit-Baltistan",
 		"Islamabad Capital Territory",
+		OUTSIDE_PAKISTAN,
 	}
 	for opt in opts:
 		if opt.lower() == text.lower():
@@ -273,6 +289,20 @@ def _resolve_city(city_name, province=""):
 	)
 	# Unknown free-text city → leave blank (don't break Link field)
 	return rows[0][0] if rows else ""
+
+
+def _city_province(city):
+	if not city or not frappe.db.has_column("City", "province"):
+		return ""
+	province = _map_province(frappe.db.get_value("City", city, "province"))
+	return province if province in PROVINCE_MAP.values() else ""
+
+
+def _is_foreign_country(country):
+	text = cstr(country).strip().lower()
+	if not text or text in _PAKISTAN_NAMES:
+		return False
+	return "pakistan" not in text and "پاکستان" not in text
 
 
 def _resolve_school(school_name):
@@ -351,6 +381,8 @@ def _parse_upload(file_url=None, file_content=None, filename=None):
 def _cell_text(val):
 	if val is None:
 		return ""
+	if isinstance(val, float) and val.is_integer():
+		return str(int(val))
 	if hasattr(val, "strftime"):
 		# Date → YYYY-MM-DD; Datetime keep date part for visit_date
 		try:
@@ -361,7 +393,7 @@ def _cell_text(val):
 
 
 def _row_from_mapped(mapped, raw):
-	"""Build one import dict; keep first value per key; merge skill columns into contribution."""
+	"""Build one import dict; keep first value per key; map skill columns to standard services."""
 	item = {}
 	skills = []
 	for idx, key in enumerate(mapped):
@@ -376,12 +408,18 @@ def _row_from_mapped(mapped, raw):
 		# Prefer first non-empty mapping (e.g. Email before Email address)
 		if key not in item or not item[key]:
 			item[key] = text
-	if skills:
-		extra = "; ".join(skills)
-		if item.get("contribution"):
-			item["contribution"] = f"{item['contribution']}; {extra}"
-		else:
-			item["contribution"] = extra
+	services, details = services_from_form(
+		item.pop("_proofreader", ""), skills, item.pop("_other_skills", "")
+	)
+	if item.get("contribution") or services:
+		item["contribution"] = ", ".join(
+			normalize_services("; ".join([item.get("contribution", ""), *services]))
+		)
+	if details:
+		item["remarks"] = "\n".join(filter(None, [item.get("remarks"), details]))
+	other_occupation = item.pop("_other_occupation", "")
+	if other_occupation:
+		item["profession"] = ", ".join(filter(None, [item.get("profession"), other_occupation]))[:140]
 	# Google Form has no explicit form-submitted column — treat response row as Yes
 	if "volunteer_form_submitted" not in item:
 		item["volunteer_form_submitted"] = "Yes"
@@ -497,7 +535,14 @@ def import_volunteers(
 				visit_ts = fallback_ts
 				visit_date = fallback_date
 		province = _map_province(row.get("province"))
-		city = _resolve_city(row.get("city"), province)
+		city = "" if province == OUTSIDE_PAKISTAN else _resolve_city(row.get("city"), province)
+		if not province:
+			# Google Form exports have no Province column; a known city beats free-text country
+			country = cstr(row.get("country")).strip()
+			province = _city_province(city)
+			if not city and country.lower() != cstr(row.get("city")).strip().lower():
+				if _is_foreign_country(country):
+					province = OUTSIDE_PAKISTAN
 		school = _resolve_school(row.get("school"))
 		officer_key = officer or officer_raw or "__none__"
 		groups[(officer_key, str(visit_date), str(visit_ts))].append(
@@ -510,7 +555,8 @@ def import_volunteers(
 				"contribution": cstr(row.get("contribution")).strip(),
 				"province": province,
 				"city": city,
-				"area": cstr(row.get("area")).strip(),
+				"area": cstr(row.get("area")).strip()
+				or ("" if city else cstr(row.get("city")).strip()[:140]),
 				"address": cstr(row.get("address")).strip(),
 				"school": school,
 				"volunteer_form_submitted": _yes_no(row.get("volunteer_form_submitted")),
@@ -548,14 +594,13 @@ def import_volunteers(
 		first = unique_people[0]
 		# Never fall back to session user (Administrator) — only real Field Officer / sheet text
 		visit_by = _officer_display(first["officer"]) or first["officer_raw"] or ""
-		province = first["province"] or ""
+		# Field Visit itself only accepts Pakistani provinces
+		province = next(
+			(p["province"] for p in unique_people if p["province"] and p["province"] != OUTSIDE_PAKISTAN),
+			"",
+		)
 		city = first["city"] or ""
 		# Prefer a common city/province from the group if first blank.
-		if not province:
-			for p in unique_people:
-				if p["province"]:
-					province = p["province"]
-					break
 		if not city:
 			for p in unique_people:
 				if p["city"]:
@@ -577,7 +622,8 @@ def import_volunteers(
 		doc.month = _MONTH_NAMES[visit_date.month] if 1 <= visit_date.month <= 12 else None
 		doc.quarter = f"Q{((visit_date.month - 1) // 3) + 1}"
 		doc.visit_by = visit_by
-		doc.province = province or None
+		# Blank, because the Select would otherwise default to its first option (Punjab)
+		doc.province = province
 		doc.city = city or None
 		doc.school_additional_remarks = _("Imported volunteer registration batch {0} ({1})").format(
 			batch, src_name[:80]
@@ -590,7 +636,7 @@ def import_volunteers(
 				"profession": p["profession"],
 				"contribution": p["contribution"],
 				"province": p["province"] or province,
-				"city": p["city"] or city or None,
+				"city": (None if p["province"] == OUTSIDE_PAKISTAN else p["city"] or city) or None,
 				"area": p["area"],
 				"address": p["address"],
 				"volunteer_form_submitted": p["volunteer_form_submitted"],

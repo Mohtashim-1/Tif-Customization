@@ -146,6 +146,7 @@ frappe.tif_customization.EnrolmentKindDashboard = class EnrolmentKindDashboard {
 					"Azad Jammu & Kashmir",
 					"Gilgit-Baltistan",
 					"Islamabad Capital Territory",
+					"Outside Pakistan",
 				].join("\n"),
 			}),
 			city: this.make_control({

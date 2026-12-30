@@ -126,6 +126,7 @@ frappe.tif_customization.VolunteerAmbassadorDashboard = class VolunteerAmbassado
 					"Azad Jammu & Kashmir",
 					"Gilgit-Baltistan",
 					"Islamabad Capital Territory",
+					"Outside Pakistan",
 				].join("\n"),
 			}),
 			city: this.make_control({
