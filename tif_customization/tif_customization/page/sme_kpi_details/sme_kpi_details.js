@@ -96,7 +96,7 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 					</div>
 					<p class="skd-note mb-0">
 						${__("Leave SME blank to see all Field Officers.")}
-						${__("Working days auto-exclude Sunday, gazetted holidays and approved leave (leave blank to auto-calc).")}
+						${__("Working days auto-exclude each SME's weekly offs, gazetted holidays, approved leave and days outside employment (leave blank to auto-calc).")}
 						${__("Overall = 70% activity + 30% outcome. New schools = distinct schools from Field Visits, not School master.")}
 					</p>
 				</div>
@@ -380,9 +380,9 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 					<div class="skd-kpi__label">${__("Working days")}</div>
 					<div class="skd-kpi__value">${this.fmt(data.working_days)}</div>
 					<div class="skd-kpi__hint">
-						${__("Sun")} ${this.fmt(wd.sundays || 0)} · ${__("Holiday")} ${this.fmt(wd.gazetted || 0)} · ${__("Leave")} ${this.fmt(
+						${__("Off")} ${this.fmt(wd.weekly_offs != null ? wd.weekly_offs : wd.sundays || 0)} · ${__("Holiday")} ${this.fmt(wd.gazetted || 0)} · ${__("Leave")} ${this.fmt(
 			wd.leave_days || 0
-		)}
+		)}${wd.outside_employment ? ` · ${__("Not employed")} ${this.fmt(wd.outside_employment)}` : ""}
 					</div>
 				</div>
 			</div>

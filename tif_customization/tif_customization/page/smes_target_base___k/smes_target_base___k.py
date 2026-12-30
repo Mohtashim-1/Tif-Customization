@@ -8,6 +8,7 @@ from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 from tif_customization.tif_customization.api.field_visit_drilldown import (
 	_yes_field_sql,
 	get_visit_type_breakdown,
+	kpi_visits_sql,
 )
 from tif_customization.tif_customization.field_visit_permissions import staff_match_sql, visit_day_sql
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base_kpi_config import (
@@ -16,6 +17,7 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 	REGION_KEYS,
 	REGION_LABELS,
 )
+from tif_customization.tif_customization.sme_kpi_calendar import kpi_employee
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	increment_scale,
@@ -54,7 +56,11 @@ def get_report_data(filters=None):
 	staff_tokens = _staff_match_tokens(staff, officer_meta)
 	employee = None
 	if officer_meta and officer_meta.get("officer"):
-		employee = frappe.db.get_value("Field Officer", officer_meta.get("officer"), "employee")
+		employee = kpi_employee(
+			frappe.db.get_value("Field Officer", officer_meta.get("officer"), "employee"),
+			officer_meta.get("name"),
+			officer_meta.get("user"),
+		)
 	working_days = resolve_working_days(filters, from_date, to_date, employee)
 
 	actuals = collect_actuals(from_date, to_date, staff, staff_tokens)
@@ -163,7 +169,8 @@ def get_report_data(filters=None):
 			_("** Model School B: Affiliated with at least one Program of 2 departments."),
 			_("Total expected target points depend on total number of working days."),
 			_("Officer Type / Division selects which Excel sheet targets apply (Karachi / Urban / Rural)."),
-			_("Visits is the total of every Field Visit type. Click any Act number to see those documents."),
+			_("Visits excludes workshops, meetings and official tasks, which earn points on their own rows. Total visits above still counts every Field Visit. Click any Act number to see those documents."),
+			_("Working days exclude each SME's weekly offs, holidays, approved leave and days outside employment."),
 		],
 		"reward_note": _("Highest % Achiever {0}-{1}: Cash Reward with Shield").format(
 			fiscal_year_start, fiscal_year_start + 1
@@ -264,6 +271,7 @@ def _build_activity_rows(actuals, working_days, ytd_actuals=None):
 		rows.append(
 			{
 				"key": key,
+				"metric": "kpi_visits" if key == "visits" else key,
 				"label": label,
 				"category": category,
 				"is_header": False,
@@ -470,11 +478,23 @@ def _count_actuals(from_date, to_date, staff, staff_tokens=None, submitted_only=
 	ds = "docstatus = 1" if submitted_only else "docstatus < 2"
 	ds_fv = f"fv.{ds}"
 
-	# Same universe as Field Staff Report: every Field Visit in the date range.
+	# Every Field Visit in the date range, for "Total Visits" displays only.
+	counts["all_visits"] = _scalar_count(
+		f"""
+		SELECT COUNT(*) FROM `tabField Visit` fv
+		WHERE {ds_fv}
+		AND {visit_day} BETWEEN %(from_date)s AND %(to_date)s
+		{"AND " + staff_match if staff else ""}
+		""",
+		staff_params,
+	)
+
+	# Scored visits exclude activity types that already earn points on their own row.
 	counts["visits"] = _scalar_count(
 		f"""
 		SELECT COUNT(*) FROM `tabField Visit` fv
 		WHERE {ds_fv}
+		AND {kpi_visits_sql("fv")}
 		AND {visit_day} BETWEEN %(from_date)s AND %(to_date)s
 		{"AND " + staff_match if staff else ""}
 		""",
@@ -644,7 +664,9 @@ def _build_fiscal_month_scores(
 		year = fiscal_year_start if month_num >= 7 else fiscal_year_start + 1
 		from_date = get_first_day(f"{year}-{month_num:02d}-01")
 		to_date = get_last_day(from_date)
-		month_days = override or resolve_working_days({}, from_date, to_date, employee) or working_days
+		month_days = override or resolve_working_days({}, from_date, to_date, employee)
+		if not month_days and from_date > getdate():
+			month_days = working_days
 		actuals = collect_actuals(from_date, to_date, staff, staff_tokens)
 		score, _yearly, _lines = score_actuals(region, actuals)
 		expected = month_days * per_day_points(region)

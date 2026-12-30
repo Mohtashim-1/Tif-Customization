@@ -16,10 +16,7 @@ from tif_customization.tif_customization.api.field_visit_drilldown import (
 	registered_school_sql,
 	school_field_visit_type_sql,
 )
-from tif_customization.tif_customization.doctype.reporting.reporting import (
-	_gazetted_holiday_dates,
-	_leave_dates_by_employee,
-)
+from tif_customization.tif_customization.sme_kpi_calendar import kpi_employee, working_days_info
 from tif_customization.tif_customization.field_visit_permissions import (
 	expand_staff_tokens,
 	staff_match_sql,
@@ -88,10 +85,10 @@ ACTIVITY_KEYS = {
 }
 
 VISIT_DETAIL_PARTS = (
-	{"key": "visit_marketing", "label": _("Marketing"), "metric": "new", "count_key": "new"},
+	{"key": "visit_marketing", "label": _("Marketing"), "metric": "marketing", "count_key": "new"},
 	{"key": "visit_monitoring", "label": _("Monitoring"), "metric": "monitoring", "count_key": "monitoring"},
 	{"key": "visit_followup", "label": _("Follow up"), "metric": "followup", "count_key": "followup"},
-	{"key": "visit_other", "label": _("Other"), "metric": "meeting", "count_key": "meeting"},
+	{"key": "visit_other", "label": _("Other"), "metric": "kpi_visits_other", "count_key": "other"},
 )
 
 # Active: schools where any book, workshop, or program is running (distinct school names).
@@ -229,7 +226,7 @@ def get_working_days(filters=None):
 	from_date, to_date = _dates(filters)
 	staff = (filters.get("staff") or "").strip()
 	officer = _officer_full(staff) if staff else None
-	return _working_days_info(from_date, to_date, (officer or {}).get("employee"))
+	return _working_days_info(from_date, to_date, _calendar_employee(officer))
 
 
 def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None, include_months=False):
@@ -249,7 +246,7 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 		if user:
 			tokens = list({*tokens, *expand_staff_tokens(user)})
 
-	wd_info = _working_days_info(from_date, to_date, (officer or {}).get("employee"))
+	wd_info = _working_days_info(from_date, to_date, _calendar_employee(officer))
 	working_days = cint(filters.get("working_days") or 0) or wd_info["working_days"]
 
 	period_actuals = _enriched_actuals(from_date, to_date, staff, tokens)
@@ -356,7 +353,7 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 
 
 def _visit_type_counts(from_date, to_date, tokens):
-	"""Marketing (New), Monitoring (M&E), Follow up, Other (Meetings) — same as SME Summary (Copy)."""
+	"""Parts of the scored Visits row: Marketing, Monitoring, Follow up and other visit types."""
 	counts = {}
 	for part in VISIT_DETAIL_PARTS:
 		metric = part["metric"]
@@ -376,6 +373,8 @@ def _activity_rows_for_detail(rows, from_date, to_date, tokens):
 	category = visits_row.get("category") or _("Core Responsibility")
 	visit_rows = []
 	for part in VISIT_DETAIL_PARTS:
+		if part["count_key"] == "other" and not counts.get("other"):
+			continue
 		visit_rows.append(
 			{
 				"key": part["key"],
@@ -393,7 +392,7 @@ def _activity_rows_for_detail(rows, from_date, to_date, tokens):
 		{
 			**visits_row,
 			"label": _("Visits (total)"),
-			"metric": "visits",
+			"metric": "kpi_visits",
 			"visit_total": 1,
 		}
 	)
@@ -636,53 +635,12 @@ def _training_participants(from_date, to_date, tokens):
 
 
 def _working_days_info(from_date, to_date, employee=None, cutoff_today=True):
-	start = getdate(from_date)
-	end = getdate(to_date)
-	if cutoff_today:
-		cutoff = getdate(today())
-		if end > cutoff:
-			end = cutoff
-	if start > end:
-		return {
-			"working_days": 0,
-			"calendar_days": 0,
-			"sundays": 0,
-			"gazetted": 0,
-			"leave_days": 0,
-			"employee": employee,
-		}
+	return working_days_info(from_date, to_date, employee, cutoff_today=cutoff_today)
 
-	holidays = _gazetted_holiday_dates(start, end)
-	leave = set()
-	if employee:
-		leave = (_leave_dates_by_employee(start, end, [employee]) or {}).get(employee) or set()
 
-	sundays = gazetted = leave_days = working = 0
-	calendar = 0
-	cur = start
-	while cur <= end:
-		calendar += 1
-		is_sunday = cur.weekday() == 6
-		is_holiday = cur in holidays
-		is_leave = cur in leave
-		if is_sunday:
-			sundays += 1
-		elif is_holiday:
-			gazetted += 1
-		elif is_leave:
-			leave_days += 1
-		else:
-			working += 1
-		cur = add_days(cur, 1)
-
-	return {
-		"working_days": working,
-		"calendar_days": calendar,
-		"sundays": sundays,
-		"gazetted": gazetted,
-		"leave_days": leave_days,
-		"employee": employee,
-	}
+def _calendar_employee(officer):
+	officer = officer or {}
+	return kpi_employee(officer.get("employee"), officer.get("name"), officer.get("user"))
 
 
 def _officer_full(staff, officer_row=None):
@@ -739,7 +697,7 @@ def _outcome_actual(detail, key):
 def _fiscal_month_rows(staff, tokens, officer, sheet, fy_start):
 	"""Jul–Jun activity points / % using each month's own working days."""
 	per_day = per_day_points(sheet)
-	employee = (officer or {}).get("employee")
+	employee = _calendar_employee(officer)
 	today_d = getdate(today())
 	out = []
 	ytd_actual = 0.0
@@ -789,6 +747,8 @@ def _fiscal_month_rows(staff, tokens, officer, sheet, fy_start):
 def _footnotes():
 	return [
 		_("Only submitted Field Visits are counted. Draft documents are excluded."),
+		_("Visits excludes workshops, meetings and official tasks, which earn points on their own rows."),
+		_("Working days exclude each SME's weekly offs (from the shift Holiday List), holidays, approved leave and days outside employment."),
 		_(
 			"Activity % = period points ÷ (working days × daily points). Daily points: Karachi {0}, Punjab {1}, Urban {2}, Rural {3}."
 		).format(

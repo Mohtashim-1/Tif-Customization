@@ -18,6 +18,7 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 	_staff_match_tokens,
 	get_staff_options as _get_staff_options,
 )
+from tif_customization.tif_customization.sme_kpi_calendar import kpi_employee
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	outcome_percent,
@@ -339,7 +340,11 @@ def get_report_data(filters=None):
 	from_date, to_date = _dates(filters)
 	employee = None
 	if officer and officer.get("officer"):
-		employee = frappe.db.get_value("Field Officer", officer.get("officer"), "employee")
+		employee = kpi_employee(
+			frappe.db.get_value("Field Officer", officer.get("officer"), "employee"),
+			officer.get("name"),
+			officer.get("user"),
+		)
 	working_days = resolve_working_days(filters, from_date, to_date, employee)
 	fy_start = cint(filters.get("fiscal_year_start") or _fiscal_year_start(to_date.year, to_date.month))
 
@@ -414,7 +419,8 @@ def get_report_data(filters=None):
 			_("* Model School A: Affiliated with at least one Program of 3 departments."),
 			_("** Model School B: Affiliated with at least one Program of 2 departments."),
 			_("*** Total expected targets points depends on total no of working days."),
-			_("Visits (first KPI row) is the total of every Field Visit type. Click any Actual Activities number to see those documents."),
+			_("Visits (first KPI row) excludes workshops, meetings and official tasks, which earn points on their own rows. Total visits above still counts every Field Visit. Click any Actual Activities number to see those documents."),
+			_("Working days exclude each SME's weekly offs, holidays, approved leave and days outside employment."),
 		],
 	}
 
@@ -567,6 +573,7 @@ def _build_rows(sheet, actuals):
 		rows.append(
 			{
 				"key": key,
+				"metric": "kpi_visits" if key == "visits" else key,
 				"label": cfg.get("activity_label") or key,
 				"category": cfg.get("category") or "",
 				"per_day_target": _display(cfg.get("per_day_target")),
@@ -604,7 +611,9 @@ def _fiscal_months(staff, tokens, sheet, fy_start, working_days, filters=None, e
 		from_date = get_first_day(f"{year}-{month_num:02d}-01")
 		to_date = get_last_day(from_date)
 		month_days = override or resolve_working_days({}, from_date, to_date, employee)
-		score = _period_score(from_date, to_date, staff, tokens, sheet, month_days or working_days)
+		if not month_days and from_date > getdate():
+			month_days = working_days
+		score = _period_score(from_date, to_date, staff, tokens, sheet, month_days)
 		out.append(
 			{
 				"month": month_num,

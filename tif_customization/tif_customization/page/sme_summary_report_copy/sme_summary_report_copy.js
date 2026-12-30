@@ -253,7 +253,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					<strong>Activity %</strong> = earned ÷ total points.
 					<strong>Overall %</strong> = 70% activity + 30% outcome, same as SME KPI Details.
 					<strong>KPI Activities</strong> are the Target Base counts that make up earned points
-					(Total Visits, workshops, Ulama meetings, academic, etc.).
+					(visits, workshops, Ulama meetings, academic, etc.). Workshops, meetings and official tasks are not also scored as visits.
 					Workshop score uses session count, not participant heads.
 					<strong>Expenses</strong> are recorded Field Visit travel cost plus submitted Expense Claims only.
 					If KM / travel cost was not entered, that visit adds Rs 0 — nothing is estimated.
@@ -869,7 +869,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						label: __("Working Days"),
 						value: this.fmt(data.working_days),
 						style: "visited",
-						hint: __("Weekdays (Mon–Fri) from Visit From to Visit To. Uses the Working Days filter when that is filled in."),
+						hint: __("Usual working days for SMEs, excluding weekly offs and holidays. Each SME's target uses their own shift calendar and leave. Uses the Working Days filter when that is filled in."),
 					},
 					{
 						label: __("Field Supervisors"),
@@ -1127,7 +1127,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		const kpiCols = this.kpi_columns(data);
 		const activityCols = [...visitCols, ...kpiCols];
 		const outcomeCols = this.outcome_subcolumns(data);
-		const colCount = 4 + activityCols.length + outcomeCols.length + 3 + 3;
+		const colCount = 4 + activityCols.length + outcomeCols.length + 3 + 6;
 
 		const tail_tds = (src, visitStaff, expenseStaff) => `
 					${this.expense_td(src, expenseStaff)}
@@ -1149,9 +1149,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					${this.activity_tds(r, staff, data)}
 					${this.outcome_tds(r, staff, data)}
 					${tail_tds(r, staff, expenseStaff)}
-					${this.points_td(r.total_points, "total", r, this.fmt_score(r.total_points))}
-					${this.points_td(r.earned_points, "earned", r, this.fmt_score(r.earned_points))}
-					${this.points_td(r.percentage, "pct", r, this.fmt_pct(r.percentage))}
+					${this.kpi_cells(r)}
 				</tr>`;
 					})
 					.join("")
@@ -1162,7 +1160,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			${this.render_kpi_cards(data)}
 			<div class="sme-sum-break">
 				<strong>${__("Activity counts are clickable.")}</strong>
-				${__("Same activities as SME KPI Details — Visits (Marketing, Monitoring, Follow up, Meetings) plus Target Base KPI rows.")}
+				${__("Same activities as SME KPI Details — Visits (Marketing, Monitoring, Follow up) plus Target Base KPI rows.")}
 				${__("Click a number to open Field Visits. Click Expenses to see recorded KM, rate, and how the amount is computed. Blank KM is not estimated. Click Total Points / Earned Points / Overall % for the points breakdown.")}
 			</div>
 			<div class="sme-sum-meta">
@@ -1200,7 +1198,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							<th colspan="${activityCols.length}" class="group activity-group">${__("Activity (period)")}</th>
 							<th colspan="${outcomeCols.length}" class="group outcome-group">${__("Outcomes (1 July to date)")}</th>
 							<th colspan="3" class="group">${__("Totals")}</th>
-							<th colspan="3" class="group">${__("KPI Points")}</th>
+							<th colspan="6" class="group">${__("KPI Points")}</th>
 						</tr>
 						<tr>
 							<th class="left freeze-col freeze-0 freeze-pad" aria-hidden="true"></th>
@@ -1229,9 +1227,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							)}">${__("Expenses")}</th>
 							<th rowspan="2">${__("Visited Days")}</th>
 							<th rowspan="2" title="${__("Days marked present on Employee Attendance in this date range")}">${__("Present Days")}</th>
-							<th rowspan="2">${__("Total Points")}</th>
-							<th rowspan="2">${__("Total Earned Points")}</th>
-							<th rowspan="2">${__("Overall %")}</th>
+							${this.kpi_headers(data, 'rowspan="2"')}
 						</tr>
 						<tr>
 							<th class="left freeze-col freeze-0 freeze-pad" aria-hidden="true"></th>
@@ -1258,9 +1254,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							${this.activity_tds(t, "", data)}
 							${this.outcome_tds(t, "", data)}
 							${tail_tds(t, "", "")}
-							${this.points_td(t.total_points, "total", t, this.fmt_score(t.total_points))}
-							${this.points_td(t.earned_points, "earned", t, this.fmt_score(t.earned_points))}
-							${this.points_td(t.percentage, "pct", t, this.fmt_pct(t.percentage))}
+							${this.kpi_cells(t)}
 						</tr>
 					</tfoot>
 				</table>
@@ -2700,8 +2694,8 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			{
 				group: __("Overview"),
 				label: __("Working Days"),
-				value: data.working_days,
-				hint: __("Weekdays (Mon–Fri) in Visit From–To. Same as report Working Days."),
+				value: row.working_days != null ? row.working_days : data.working_days,
+				hint: frappe.utils.escape_html(row.working_days_note || "") || __("Working days in Visit From–To."),
 			},
 			{
 				group: __("Overview"),
@@ -2831,7 +2825,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
 				${__("Click a visit card to open documents. Labels match the main report (Marketing → Follow up → Monitoring).")}
 				<br>${__(
-					"Visited Days = distinct Field Visit days. Present Days = attendance check-in + check-out. Working Days = Mon–Fri in the filter period."
+					"Visited Days = distinct Field Visit days. Present Days = attendance check-in + check-out. Working Days exclude weekly offs, holidays and approved leave."
 				)}
 			</p>
 			<div style="max-height:70vh;overflow:auto;padding-right:4px;">
@@ -3064,7 +3058,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		const totalHint = row
 			? `${workingDays} ${__("working days")} × ${perDay} ${__("pts/day")} · ${frappe.utils.escape_html(
 					regionName
-			  )}`
+			  )}${row.working_days_note ? `<br>${frappe.utils.escape_html(row.working_days_note)}` : ""}`
 			: `${__("Sum of each SME’s working days × their daily target")}`;
 
 		const d = new frappe.ui.Dialog({
@@ -3120,12 +3114,17 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						<div class="sme-pts-card__hint">${this.fmt_plain(earned, 0)} ÷ ${this.fmt_plain(totalPts, 0)}</div>
 					</div>
 					<div class="sme-pts-card sme-pts-card--pct">
+						<div class="sme-pts-card__label">${__("Outcome %")}</div>
+						<div class="sme-pts-card__value">${this.fmt_plain(src.outcome_pct)}%</div>
+						<div class="sme-pts-card__hint">${row ? __("Average of yearly outcome targets from 1 July, each capped at 100%") : __("Average of SMEs")}</div>
+					</div>
+					<div class="sme-pts-card sme-pts-card--pct">
 						<div class="sme-pts-card__label">${__("Overall %")}</div>
 						<div class="sme-pts-card__value">${this.fmt_plain(overallPct)}%</div>
-						<div class="sme-pts-card__hint">${__("70% activity + 30% outcome")}</div>
+						<div class="sme-pts-card__hint">${row ? this.kpi_weight_label(data) : __("Average of SMEs with a target, excluding former staff with no points")}</div>
 					</div>
 				</div>
-				<p class="sme-pts-note">${__("Green rows earned points. Click an Actual number to open those Field Visits.")}</p>
+				<p class="sme-pts-note">${__("Green rows earned points. The Visits row leaves out workshops, meetings and official tasks. A teachers training session held during an M&E visit also earns training points. Click an Actual number to open those Field Visits.")}</p>
 				<div class="sme-pts-table-wrap">
 					<table class="sme-pts-table">
 						<thead>
@@ -3155,11 +3154,76 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		d.show();
 	}
 
+	kpi_weight_label(data) {
+		const w = (data && data.kpi_weights) || { activity: 70, outcome: 30 };
+		return `${flt(w.activity)}% ${__("activity")} + ${flt(w.outcome)}% ${__("outcome")}`;
+	}
+
+	kpi_cells(src) {
+		return [
+			this.points_td(src.working_days, "total", src, this.fmt(src.working_days)),
+			this.points_td(src.total_points, "total", src, this.fmt_score(src.total_points)),
+			this.points_td(src.earned_points, "earned", src, this.fmt_score(src.earned_points)),
+			this.points_td(src.activity_pct, "pct", src, this.fmt_pct(src.activity_pct)),
+			this.points_td(src.outcome_pct, "pct", src, this.fmt_pct(src.outcome_pct)),
+			this.points_td(src.percentage, "pct", src, this.fmt_pct(src.percentage)),
+		].join("");
+	}
+
+	kpi_headers(data, attrs = "") {
+		return [
+			[__("Working Days"), __("Excludes each SME's weekly offs, holidays, approved leave and days outside employment")],
+			[__("Total Points"), __("Working Days × daily target points")],
+			[__("Total Earned Points"), __("Sum of actual activities × points each. Click for the breakdown")],
+			[__("Activity %"), __("Total Earned Points ÷ Total Points × 100")],
+			[__("Outcome %"), __("Average achievement of yearly outcome targets from 1 July, each capped at 100%")],
+			[__("Overall %"), this.kpi_weight_label(data)],
+		]
+			.map(([label, hint]) => `<th ${attrs} title="${frappe.utils.escape_html(hint)}">${label}</th>`)
+			.join("");
+	}
+
+	/** Extra export columns so earned points can be recomputed from the file. */
+	kpi_export_columns() {
+		const lines = ((this.data.totals || {}).points_breakdown || []).filter(
+			(l) => !l.score_mode || l.score_mode === "Monthly"
+		);
+		const find = (r, key) => (r.points_breakdown || []).find((l) => l.key === key) || {};
+		const cols = [];
+		[
+			["enrolment", "Enrolment"],
+			["quiz", "Quiz"],
+			["co_curricular", "Co-curricular"],
+			["new_schools", "New Schools"],
+			["workshop_registration", "Workshop Participants"],
+			["volunteers", "Volunteers"],
+			["model_school_a", "Model A"],
+			["model_school_b", "Model B"],
+		].forEach(([key, label]) => {
+			if (key.startsWith("model_school")) {
+				cols.push({ label: `Outcome: ${label}`, value: (r) => flt(r[`outcome_${key}`]) });
+			}
+			cols.push({ label: `Outcome target: ${label}`, value: (r) => flt(r[`outcome_${key}_target`]) });
+		});
+		lines.forEach((l) => {
+			const label = l.key === "visits" ? "Visits" : l.label || l.key;
+			cols.push({ label: `Scored: ${label}`, value: (r) => flt(find(r, l.key).actual) });
+			cols.push({ label: `Points each: ${label}`, value: (r) => flt(find(r, l.key).points) });
+		});
+		return cols;
+	}
+
+	csv_header(h) {
+		const text = String(h || "");
+		return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+	}
+
 	export_csv() {
 		if (!this.data || !(this.data.rows || []).length) {
 			frappe.msgprint(__("No data to export."));
 			return;
 		}
+		const extraCols = this.kpi_export_columns();
 		const headers = [
 			"Name",
 			"Employee Type",
@@ -3172,11 +3236,16 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			"Expenses",
 			"Visited Days",
 			"Present Days",
+			"Working Days",
+			"Daily Target Points",
 			"Total Points",
 			"Total Earned Points",
+			"Activity %",
+			"Outcome %",
 			"Overall %",
+			...extraCols.map((c) => c.label),
 		];
-		const lines = [headers.join(",")];
+		const lines = [headers.map((h) => this.csv_header(h)).join(",")];
 		const csvRows = [...(this.data.rows || [])].sort(
 			(a, b) => flt(b.percentage) - flt(a.percentage) || String(a.employee_name || "").localeCompare(String(b.employee_name || "")),
 		);
@@ -3196,9 +3265,14 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					r.expenses || 0,
 					r.visited_days || 0,
 					r.present_days || 0,
+					r.working_days || 0,
+					r.per_day_points || 0,
 					r.total_points || 0,
 					r.earned_points || 0,
+					r.activity_pct || 0,
+					r.outcome_pct || 0,
 					r.percentage || 0,
+					...extraCols.map((c) => c.value(r)),
 				].join(",")
 			);
 		});

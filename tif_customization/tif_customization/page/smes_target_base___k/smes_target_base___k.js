@@ -351,7 +351,7 @@ class SmesTargetBasePage {
 							const cls = theme === "blue" ? "col-blue" : "col-tan";
 							const clickable = !row.is_header && !skipClick[row.key] && reg.actual != null;
 							const actualHtml = clickable
-								? `<div class="actual-cell sme-click" data-visit-metric="${frappe.utils.escape_html(row.key)}" ${reg.yearly_row && data.ytd_from ? `data-visit-from="${frappe.utils.escape_html(data.ytd_from)}"` : ""} title="${__("Click to see Field Visits")}">${__("Act")}: ${this.fmt(reg.actual)}</div>`
+								? `<div class="actual-cell sme-click" data-visit-metric="${frappe.utils.escape_html(row.metric || row.key)}" ${reg.yearly_row && data.ytd_from ? `data-visit-from="${frappe.utils.escape_html(data.ytd_from)}"` : ""} title="${__("Click to see Field Visits")}">${__("Act")}: ${this.fmt(reg.actual)}</div>`
 								: (reg.actual != null ? `<div class="actual-cell">${__("Act")}: ${this.fmt(reg.actual)}</div>` : "");
 							const pdt = row.is_header
 								? ""

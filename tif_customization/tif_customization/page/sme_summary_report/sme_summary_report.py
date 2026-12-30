@@ -35,6 +35,7 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 	_fiscal_year_start,
 )
 from tif_customization.tif_customization.sme_kpi_policy import (
+	averaged_rows,
 	collect_actuals,
 	outcome_percent,
 	overall_percent,
@@ -42,6 +43,8 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	region_label,
 	resolve_working_days,
 	score_actuals,
+	resolve_staff_days,
+	weights_percent,
 	with_yearly_actuals,
 )
 
@@ -281,9 +284,7 @@ def get_report_data(filters=None):
 		# Grand Total = Marketing + Meetings + all M&E visits (not training schools/participants)
 		grand_total = followup + new + meetings + me
 		expense_amt = flt(expenses.get(key) or 0)
-		staff_working_days = working_days
-		if not cint(filters.get("working_days") or 0):
-			staff_working_days = resolve_working_days({}, from_date, to_date, staff.get("employee")) or working_days
+		staff_working_days, working_days_note, departed = resolve_staff_days(filters, from_date, to_date, staff)
 		difference = visited_days - staff_working_days
 
 		staff_region = _staff_region(staff) or region
@@ -321,11 +322,14 @@ def get_report_data(filters=None):
 			"score_points": flt(earned_points, 2),
 			"score_pct": flt(score_pct, 2),
 			"working_days": staff_working_days,
+			"working_days_note": working_days_note,
+			"departed": 1 if departed else 0,
 			"per_day_points": per_day,
 			"points_breakdown": breakdown,
 		}
 		for col in KPI_COLUMNS:
 			row[col["key"]] = cint(actuals.get(col["key"]) or 0)
+		row["visits"] = cint(actuals.get("all_visits") or 0)
 		ytd_actuals = _outcome_actuals(staff, ytd_from, to_date)
 		outcome_pct = outcome_percent(staff_region or "karachi", ytd_actuals)
 		row["points_breakdown"] = _points_breakdown(
@@ -372,9 +376,13 @@ def get_report_data(filters=None):
 		else 0,
 		2,
 	)
-	overall_vals = [flt(r.get("overall_pct")) for r in rows]
+	if len(rows) == 1:
+		working_days = rows[0]["working_days"]
+	overall_vals = [flt(r.get("overall_pct")) for r in averaged_rows(rows)]
 	totals_out["percentage"] = flt(sum(overall_vals) / len(overall_vals), 2) if overall_vals else 0
 	totals_out["overall_pct"] = totals_out["percentage"]
+	outcome_vals = [flt(r.get("outcome_pct")) for r in averaged_rows(rows)]
+	totals_out["outcome_pct"] = flt(sum(outcome_vals) / len(outcome_vals), 2) if outcome_vals else 0
 	totals_out["score"] = totals_out["percentage"]
 	totals_out["points_breakdown"] = _sum_points_breakdown(rows)
 	totals_out["working_days"] = working_days
@@ -387,6 +395,7 @@ def get_report_data(filters=None):
 		"from_date": str(from_date),
 		"to_date": str(to_date),
 		"working_days": working_days,
+		"kpi_weights": weights_percent(),
 		"supervisor": supervisor,
 		"supervisor_label": _supervisor_label(supervisor) if supervisor else "",
 		"supervisors": supervisors,

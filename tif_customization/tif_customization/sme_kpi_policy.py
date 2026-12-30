@@ -13,7 +13,9 @@ POLICY_NOTE = (
 	"Monthly points = actual × Score Points, for rows whose Score Mode is Monthly. "
 	"Yearly rows do not add to monthly points. Yearly points = (Points Shown ÷ Yearly Target) × actual, "
 	"up to the Points Shown for that row. "
+	"The Visits row excludes workshops, meetings and official tasks, which earn points on their own rows. "
 	"Expected monthly points = working days × Daily Target Points. "
+	"Working days exclude the employee's weekly offs (from the shift Holiday List), holidays, approved leave and days outside employment. "
 	"Overall % = Activity Weight × activity % + Outcome Weight × outcome %. "
 	"Head office and other official tasks are ranges on the sheet; Score Points is the number one such activity earns. "
 	"Change any of these values here and refresh the SME reports."
@@ -386,7 +388,7 @@ def score_actuals(region, actuals):
 			{
 				"key": key,
 				"label": cfg.get("activity_label") or key,
-				"metric": key,
+				"metric": "kpi_visits" if key == "visits" else key,
 				"actual": flt(actual, 2),
 				"points": flt(cfg.get("score_points"), 2) if cfg.get("score_mode") == "Monthly" else 0.0,
 				"earned": earned,
@@ -527,6 +529,39 @@ def resolve_working_days(filters, from_date, to_date, employee=None):
 	from tif_customization.tif_customization.page.sme_kpi_details.sme_kpi_details import _working_days_info
 
 	return cint(_working_days_info(from_date, to_date, employee).get("working_days") or 0)
+
+
+def resolve_staff_days(filters, from_date, to_date, staff):
+	"""Working days, explanation and departed flag for one summary row."""
+	from tif_customization.tif_customization.sme_kpi_calendar import (
+		is_departed,
+		kpi_employee,
+		working_days_info,
+		working_days_note,
+	)
+
+	employee = kpi_employee(staff.get("employee"), staff.get("employee_name"), staff.get("user_id"))
+	departed = is_departed(employee)
+	override = cint((filters or {}).get("working_days") or 0)
+	if override:
+		return override, "Set in the Working Days filter", departed
+	info = working_days_info(from_date, to_date, employee)
+	return cint(info["working_days"]), working_days_note(info), departed
+
+
+def averaged_rows(rows):
+	"""Rows counted in average percentages: those with a target, skipping departed staff with no points."""
+	kept = [
+		row
+		for row in rows
+		if flt(row.get("total_points")) and not (row.get("departed") and not flt(row.get("earned_points")))
+	]
+	return kept or list(rows)
+
+
+def weights_percent():
+	activity, outcome = weights()
+	return {"activity": flt(activity * 100, 2), "outcome": flt(outcome * 100, 2)}
 
 
 def ensure_settings():

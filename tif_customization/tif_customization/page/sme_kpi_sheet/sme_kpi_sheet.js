@@ -336,7 +336,7 @@ frappe.tif_customization.SmeKpiSheet = class SmeKpiSheet {
 				const clickable = true;
 				const actualCls = clickable ? "actual sks-click" : "actual";
 				const actualAttr = clickable
-					? ` data-visit-metric="${this.esc(r.key)}"${yearlyAttr} title="${__("Click to see Field Visits")}"`
+					? ` data-visit-metric="${this.esc(r.metric || r.key)}"${yearlyAttr} title="${__("Click to see Field Visits")}"`
 					: "";
 				return `<tr class="${trCls}">
 					<td class="left">${this.esc(r.label)}${yearlyRow ? ` <small class="text-muted">(${__("Fiscal YTD")})</small>` : ""}</td>
