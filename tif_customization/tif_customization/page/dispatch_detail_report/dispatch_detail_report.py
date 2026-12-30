@@ -81,14 +81,7 @@ def get_dispatch_detail_data(filters=None):
 					NULLIF(addr.state, ''),
 					NULLIF(addr.custom_area, ''),
 					NULLIF(addr.country, '')
-				)) AS shipping_address_text,
-				COALESCE((
-					SELECT SUM(tc.amount)
-					FROM `tabTransport Charges` tc
-					WHERE tc.parent = dn.name
-					AND tc.parenttype = 'Delivery Note'
-					AND tc.parentfield = 'custom_transport_charges'
-				), 0) AS transport_charges
+				)) AS shipping_address_text
 			FROM `tabDelivery Note` dn
 			LEFT JOIN `tabAddress` addr ON addr.name = dn.shipping_address_name
 			WHERE {where_clause}
@@ -106,14 +99,28 @@ def get_dispatch_detail_data(filters=None):
 		jv_courier_by_dn = _get_jv_courier_expense_by_dn(dn_names)
 		jv_details_by_dn = _get_jv_courier_details_by_dn(dn_names)
 
+		legs = {}
+		for leg in frappe.db.sql(
+			"""
+			SELECT parent, pickup, drop_off, vehicle, amount
+			FROM `tabTransport Charges`
+			WHERE parent IN %(names)s AND parenttype = 'Delivery Note'
+			  AND parentfield = 'custom_transport_charges'
+			ORDER BY parent, idx
+			""",
+			{"names": tuple(dn_names)}, as_dict=True,
+		):
+			legs.setdefault(leg.parent, []).append(leg)
+
 		result_rows = []
 		for row in rows:
 			dn_name = row.delivery_note_no
 			items = items_by_dn.get(dn_name, [])
 			warehouses = sorted({i["warehouse"] for i in items if i.get("warehouse")})
 
+			row.transport_charges = sum(flt(leg.amount) for leg in legs.get(dn_name, []))
 			jv_amount = jv_courier_by_dn.get(dn_name)
-			courier_payable = _courier_payable(row, jv_amount)
+			courier_payable, source = _dispatch_expense(row, jv_amount)
 			total_books = sum(flt(i.get("qty", 0)) for i in items if i.get("is_book"))
 			total_qty = sum(flt(i.get("qty", 0)) for i in items)
 			total_cartons = sum(flt(i.get("custom_cartons", 0)) for i in items)
@@ -144,9 +151,8 @@ def get_dispatch_detail_data(filters=None):
 					"jv_courier_amount": flt(jv_amount) if jv_amount is not None else 0.0,
 					"courier_jv_entries": jv_details,
 					"courier_payable": courier_payable,
-					"courier_expense_source": "jv"
-					if jv_amount is not None and flt(jv_amount) > 0
-					else ("delivery_rate" if (row.custom_delivery_mode or "") == "Courier" else "transport"),
+					"courier_expense_source": source,
+					"transport_legs": legs.get(dn_name, []),
 					"books_cost": books_cost,
 					"total_books": total_books,
 					"total_qty": total_qty,
@@ -185,7 +191,9 @@ def get_filter_options():
 		"couriers": [c.name for c in couriers],
 		"warehouses": [w.name for w in warehouses],
 		"cities": [c.city for c in cities if c.city],
-		"delivery_modes": ["Courier", "Transport", "By Hand"],
+		"delivery_modes": sorted({"Courier", "Transport", "By Hand"} | {
+			r[0] for r in frappe.db.sql("SELECT DISTINCT custom_delivery_mode FROM `tabDelivery Note` WHERE docstatus=1") if r[0]
+		}),
 	}
 
 
@@ -310,15 +318,15 @@ def _get_jv_courier_details_by_dn(dn_names):
 	return out
 
 
-def _courier_payable(row, jv_amount=None):
-	mode = row.custom_delivery_mode or ""
-	if mode == "Courier":
-		if jv_amount is not None and flt(jv_amount) > 0:
-			return flt(jv_amount)
-		return flt(row.custom_delivery_rate)
-	if mode == "Transport":
-		return flt(row.transport_charges)
-	return 0.0
+def _dispatch_expense(row, jv_amount=None):
+	"""Count one charge per note, with its source, even when there are multiple items."""
+	if row.custom_delivery_mode == "Courier" and flt(jv_amount) > 0:
+		return flt(jv_amount), "jv"
+	if flt(row.transport_charges) and row.custom_delivery_mode != "Courier":
+		return flt(row.transport_charges), "transport"
+	if flt(row.custom_delivery_rate):
+		return flt(row.custom_delivery_rate), "delivery_rate"
+	return 0.0, "none"
 
 
 def _book_type(item_name, item_code):

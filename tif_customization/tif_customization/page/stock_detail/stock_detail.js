@@ -572,7 +572,7 @@ frappe.pages['stock-detail'].on_page_load = function(wrapper) {
 					}
 					
 					if (r.message.kpi_data) {
-						renderKPIs(r.message.kpi_data);
+						renderKPIs(r.message.kpi_data, filters);
 					}
 					
 					populateMQHBooksTable(r.message.mqh_books_data || []);
@@ -678,7 +678,7 @@ frappe.pages['stock-detail'].on_page_load = function(wrapper) {
 					
 					if (r.message && !r.message.error) {
 						if (r.message.kpi_data) {
-							renderKPIs(r.message.kpi_data);
+							renderKPIs(r.message.kpi_data, filters);
 						}
 						
 						populateMQHBooksTable(r.message.mqh_books_data || []);
@@ -1589,7 +1589,76 @@ frappe.pages['stock-detail'].on_page_load = function(wrapper) {
 		tfoot.append(totalRow);
 	}
 
-	function renderKPIs(kpiData) {
+	async function showDeliveryBreakdown(filters, expected) {
+		const response = await frappe.call({
+			method: "tif_customization.tif_customization.page.stock_detail.stock_detail.get_delivery_breakdown",
+			args: { filters }, freeze: true, freeze_message: __("Loading delivery details…")
+		});
+		const entries = response.message || [];
+		const dialog = new frappe.ui.Dialog({ title: __("Delivery details"), size: "extra-large" });
+		const esc = value => frappe.utils.escape_html(String(value || __("Unspecified")));
+		const $body = dialog.$body;
+		const total = entries.reduce((n, row) => n + row.delivered, 0);
+		$("<p>").text(`${filters.from_date} – ${filters.to_date} · ${formatNumber(total)} ${__("net delivered")}`).appendTo($body);
+		if (Math.abs(total - expected) > 0.001) {
+			$("<p class='alert alert-warning'>").text(__("The current ledger differs from the card. Refresh the dashboard to compare.")).appendTo($body);
+		}
+		const $tabs = $("<div class='btn-group mb-3'>").appendTo($body);
+		$("<p class='text-muted'>").text(__("Select a row for delivery notes. Returns reduce each part’s running delivered quantity to a minimum of zero.")).appendTo($body);
+		const $table = $("<div class='table-responsive' style='max-height:55vh'>").appendTo($body);
+		const views = {
+			part: [__("Part-wise"), __("Item code"), __("Book / Part")],
+			province: [__("Province-wise"), __("Province")],
+			city: [__("City-wise"), __("City"), __("Province")]
+		};
+		const numbers = ["outbound", "returned", "delivered"];
+		const qtyCells = row => numbers.map(k => `<td class="text-right">${formatNumber(row[k])}</td>`).join("");
+		const sum = rows => Object.fromEntries(numbers.map(k => [k, rows.reduce((n, r) => n + r[k], 0)]));
+		function show(view) {
+			$tabs.find("button").removeClass("btn-primary").addClass("btn-default")
+				.filter(`[data-view="${view}"]`).removeClass("btn-default").addClass("btn-primary");
+			const groups = new Map();
+			for (const row of entries) {
+				const fields = view === "part" ? [row.item_code, row.item_name] :
+					view === "city" ? [row.city, row.province] : [row.province];
+				const key = JSON.stringify(fields);
+				if (!groups.has(key)) groups.set(key, {fields, rows: []});
+				groups.get(key).rows.push(row);
+			}
+			const data = [...groups.values()].map(g => ({...g, ...sum(g.rows)})).sort((a,b) => b.delivered - a.delivered);
+			const columns = views[view].slice(1);
+			const headers = [...columns, __("Outbound"), __("Returned"), __("Net delivered")];
+			$table.html(`<table class="table table-bordered table-hover">
+				<thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+				<tbody>${data.map((g, i) => `<tr>
+					<td><button class="btn btn-link p-0" data-group="${i}" aria-expanded="false">${esc(g.fields[0])}</button></td>
+					${g.fields.slice(1).map(f => `<td>${esc(f)}</td>`).join("")}${qtyCells(g)}</tr>`).join("") ||
+					`<tr><td colspan="${headers.length}">${__("No deliveries in this selection")}</td></tr>`}</tbody>
+				<tfoot class="font-weight-bold"><tr><th colspan="${columns.length}">${__("Total")}</th>${qtyCells(sum(entries))}</tr></tfoot></table>`);
+			$table.find("[data-group]").on("click", function() {
+				const $row = $(this).closest("tr");
+				const open = $(this).attr("aria-expanded") === "true";
+				$(this).attr("aria-expanded", String(!open));
+				if (open) return $row.next().remove();
+				const details = data[this.dataset.group].rows.map(r => `<tr>
+					<td><a href="/app/delivery-note/${encodeURIComponent(r.delivery_note)}">${esc(r.delivery_note)}</a><br>${esc(r.posting_date)}</td>
+					<td>${esc(r.customer_name)}<br>${esc(r.city)} · ${esc(r.province)}</td>
+					<td>${esc(r.item_name)}<br>${esc(r.warehouse)}</td>${qtyCells(r)}</tr>`).join("");
+				$row.after(`<tr><td colspan="${headers.length}"><table class="table table-sm">
+					<thead><tr><th>${__("Delivery Note")}</th><th>${__("Customer")}</th><th>${__("Part / Warehouse")}</th>
+					<th>${__("Outbound")}</th><th>${__("Returned")}</th><th>${__("Net delivered")}</th></tr></thead>
+					<tbody>${details}</tbody></table></td></tr>`);
+			});
+		}
+		for (const [view, labels] of Object.entries(views)) {
+			$("<button type='button' class='btn btn-sm'>").attr("data-view", view).text(labels[0])
+				.on("click", () => show(view)).appendTo($tabs);
+		}
+		show("part");
+		dialog.show();
+	}
+
+	function renderKPIs(kpiData, filters) {
 		if (!kpiData) {
 			return;
 		}
@@ -1623,11 +1692,11 @@ frappe.pages['stock-detail'].on_page_load = function(wrapper) {
 					</div>
 				</div>
 				<div class="kpi-col">
-					<div class="kpi-card summary-kpi" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: black; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+					<button type="button" class="kpi-card summary-kpi delivery-details-kpi" style="cursor:pointer;width:100%;border:0;background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); color: black; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
 						<h5 class="kpi-title">Total Delivered</h5>
 						<div class="kpi-value">${formatNumber(kpiData.total_delivered || 0)}</div>
-						<p class="kpi-sub">Units</p>
-					</div>
+						<p class="kpi-sub">Units · View delivery details</p>
+					</button>
 				</div>
 				<div class="kpi-col">
 					<div class="kpi-card summary-kpi pending-dispatches-kpi" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: black; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); cursor: pointer;" title="Click to open School Wise Demand Report">
@@ -1936,6 +2005,7 @@ frappe.pages['stock-detail'].on_page_load = function(wrapper) {
 		}
 		
 		kpiSection.html(summaryHtml + itemsHtml);
+		kpiSection.find(".delivery-details-kpi").on("click", () => showDeliveryBreakdown(filters, kpiData.total_delivered || 0));
 		
 		$('.millat-purchase-kpi').on('click', function() {
 			const fromDate = (stock_detail_filters && stock_detail_filters.get_value('from_date')) || frappe.datetime.month_start();

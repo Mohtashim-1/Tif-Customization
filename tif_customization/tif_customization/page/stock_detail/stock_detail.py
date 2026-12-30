@@ -6,7 +6,7 @@ from tif_customization.tif_customization.utils.supply_chain_books import (
 	SPECIFIC_ITEM_CODES,
 	TPS_ITEM_CODES,
 	sql_book_item_filter,
-	with_book_item_params,
+	demand_book_catalog,
 )
 
 
@@ -1475,7 +1475,7 @@ def get_pending_dispatches_count(filters=None):
 	"""
 	try:
 		book_filter = sql_book_item_filter("soi.item_code").lstrip("AND ").strip()
-		params = with_book_item_params()
+		params = {"book_item_codes": tuple(i.item_code for i in demand_book_catalog())}
 		count = frappe.db.sql(
 			f"""
 			SELECT COUNT(DISTINCT so.name) AS count
@@ -1508,7 +1508,7 @@ def get_pending_dispatches_details(filters=None):
 		filters = filters or {}
 
 		book_filter = sql_book_item_filter("soi.item_code").lstrip("AND ").strip()
-		params = with_book_item_params()
+		params = {"book_item_codes": tuple(i.item_code for i in demand_book_catalog())}
 
 		rows = frappe.db.sql(
 			f"""
@@ -2227,3 +2227,54 @@ def get_items(item_group=None, txt=None):
         import traceback
         traceback.print_exc()
         return []
+
+
+@frappe.whitelist()
+def get_delivery_breakdown(filters=None):
+	"""Use the same warehouse scope, posting order and per-part return floor as the stock card."""
+	from frappe.utils import getdate, get_first_day, add_days
+	from tif_customization.tif_customization.page.school_wise_book_dispatched.school_wise_book_dispatched import (
+		_address_join_sql, _school_join_sql, _city_expr, _province_expr,
+	)
+
+	if not frappe.get_doc("Page", "stock-detail").is_permitted():
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	filters = frappe.parse_json(filters) or {}
+	codes = get_filtered_item_codes(filters)
+	warehouses = _report_warehouses(filters)
+	if not codes or not warehouses:
+		return []
+	if filters.get("from_date") and filters.get("to_date"):
+		start, end = getdate(filters["from_date"]), getdate(filters["to_date"])
+	else:
+		end = add_days(get_first_day(getdate()), -1)
+		start = get_first_day(end)
+
+	entries = frappe.db.sql(
+		f"""
+		SELECT sle.item_code, i.item_name, sle.voucher_no AS delivery_note,
+			sle.posting_date, sle.actual_qty, sle.warehouse, dn.is_return,
+			dn.customer_name, {_city_expr()} AS city, {_province_expr()} AS province
+		FROM `tabStock Ledger Entry` sle
+		JOIN `tabDelivery Note` dn ON dn.name = sle.voucher_no AND dn.docstatus = 1
+		LEFT JOIN `tabItem` i ON i.name = sle.item_code
+		{_address_join_sql()}
+		{_school_join_sql()}
+		WHERE sle.voucher_type = 'Delivery Note' AND sle.is_cancelled = 0
+			AND sle.posting_date BETWEEN %(start)s AND %(end)s
+			AND sle.warehouse IN %(warehouses)s AND sle.item_code IN %(codes)s
+		ORDER BY sle.posting_datetime, sle.creation
+		""",
+		{"start": start, "end": end, "warehouses": tuple(warehouses), "codes": tuple(codes)},
+		as_dict=True,
+	)
+	balances = {}
+	for entry in entries:
+		code = entry.item_code
+		previous = balances.get(code, 0)
+		qty = flt(entry.actual_qty)
+		entry.outbound = 0 if entry.is_return else max(0, -qty)
+		entry.returned = max(0, qty) if entry.is_return else 0
+		entry.delivered = entry.outbound - min(previous, entry.returned)
+		balances[code] = previous + entry.delivered
+	return entries

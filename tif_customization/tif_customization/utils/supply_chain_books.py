@@ -89,3 +89,29 @@ def with_book_item_params(params=None, param=BOOK_ITEM_CODES_PARAM):
 	out = dict(params or {})
 	out[param] = book_item_codes_tuple()
 	return out
+
+
+def demand_book_catalog():
+	"""Include new book editions without changing the stock dashboard's tracked list."""
+	import frappe
+
+	return frappe.db.sql(
+		"""
+		SELECT i.item_code, i.item_name, i.item_group, i.disabled
+		FROM `tabItem` i
+		WHERE (i.item_code IN %(book_item_codes)s
+			OR i.item_code = 'Mutala-e-Quran Hakeem Braille Part-1'
+			OR i.item_group LIKE 'MQH %%'
+			OR EXISTS (
+				SELECT 1 FROM `tabItem Group` g
+				JOIN `tabItem Group` root ON g.lft BETWEEN root.lft AND root.rgt
+				WHERE g.name = i.item_group AND root.name IN ('Books', 'Quran', 'Research Book', 'Noorani Qaida TPS')
+			))
+			-- These non-book items are filed in the Books group.
+			AND i.item_code NOT IN ('Medical Card', 'Medical Cards', 'Zakat Forms', 'Evaluation forms',
+				'Books Printing', 'Mushaf Formatting Work')
+		ORDER BY i.item_name, i.item_code
+		""",
+		with_book_item_params(),
+		as_dict=True,
+	)

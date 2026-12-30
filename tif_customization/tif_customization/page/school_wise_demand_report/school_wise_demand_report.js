@@ -14,6 +14,9 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 		this.page = page;
 		this.rows = [];
 		this.summary = {};
+		this.view = "rows";
+		this.category = "";
+		this.request_id = 0;
 		this._load_timer = null;
 	}
 
@@ -42,6 +45,10 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 						display:flex;flex-direction:column;justify-content:space-between;
 						box-sizing:border-box;
 					}
+					button.swdr-kpi{text-align:left;cursor:pointer}
+					button.swdr-kpi[aria-pressed="true"],button.swdr-kpi:hover,button.swdr-kpi:focus{box-shadow:0 0 0 2px var(--swdr-accent)}
+					.swdr-kpi--sindhi{--swdr-accent:#0284c7;background:#e0f2fe;color:#075985}
+					.swdr-kpi--other{--swdr-accent:#64748b;background:#f1f5f9}
 					.swdr-kpi::before{
 						content:"";position:absolute;inset:0 0 auto 0;height:4px;
 						background:var(--swdr-accent, transparent);
@@ -69,11 +76,12 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 				<p class="swdr-note">
 					Demand = open Sales Orders not fully delivered (book items only).
 					Pending qty = Ordered − Delivered.
-					Book Type includes <strong>KPK Edition</strong> (KP / KPK textbooks, e.g. MQH KP Urdu Textbook).
+					Choose Total Pending for all breakdowns or a book card for its parts. Parts with no open orders show zero.
 					Sales Order No shows open SO IDs per school.
 				</p>
 				<div id="swdr-filters" class="row" style="margin-bottom:12px;"></div>
 				<div id="swdr-kpis" class="swdr-kpis"></div>
+				<div id="swdr-views" class="d-flex flex-wrap align-items-center mb-3" style="gap:6px"></div>
 				<div id="swdr-table" class="swdr-table-wrap"></div>
 			</div>
 		`);
@@ -147,7 +155,7 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 			label: __("Book Type"),
 			fieldtype: "Select",
 			fieldname: "book_type",
-			options: "\nMQH\nQaida\nGuide\nKPK Edition",
+			options: "\nMQH\nQaida\nGuide\nKPK Edition\nSindhi\nOther",
 		});
 		this.load_province_options();
 	}
@@ -211,15 +219,45 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 	}
 
 	async load_data() {
+		const id = ++this.request_id;
+		const filters = this.get_filters();
 		$(this.page.body).find("#swdr-table").html(`<div class="swdr-muted" style="padding:16px;">Loading…</div>`);
 		const r = await frappe.call({
 			method:
 				"tif_customization.tif_customization.page.school_wise_demand_report.school_wise_demand_report.get_report_data",
-			args: { filters: this.get_filters() },
+			args: { filters },
 		});
-		this.rows = r.message?.rows || [];
-		this.summary = r.message?.summary || {};
+		if (id !== this.request_id) return;
+		this.report = r.message || {};
+		this.summary = this.report.summary || {};
+		if (this.active_type !== filters.book_type) {
+			this.active_type = filters.book_type;
+			this.category = "";
+			this.view = filters.book_type ? "parts" : "rows";
+		}
 		this.render_kpis();
+		this.show_view(this.view, this.category);
+	}
+
+	show_view(view, category = "") {
+		this.view = view;
+		this.category = category;
+		this.rows = this.report[view] || [];
+		if (category) this.rows = this.rows.filter(row => row.category === category);
+		const labels = { rows: __("School-wise"), parts: __("Part-wise"), provinces: __("Province-wise"), cities: __("City-wise") };
+		this.view_title = [category, labels[view], __("Demand")].filter(Boolean).join(" ");
+		const $views = $(this.page.body).find("#swdr-views").empty();
+		$(this.page.body).find("button[data-card]").each((_, button) => {
+			const active = button.dataset.category === category && (category || this.breakdown_open);
+			$(button).attr("aria-pressed", !!active).toggleClass("shadow-sm", !!active);
+		});
+		for (const [key, label] of Object.entries(labels)) {
+			$("<button type='button' class='btn btn-sm'>").text(label)
+				.addClass(view === key && !category ? "btn-primary" : "btn-default")
+				.on("click", () => this.show_view(key)).appendTo($views);
+		}
+		const total = this.rows.reduce((n, r) => n + Number(r.total_pending), 0);
+		$("<strong class='ml-2'>").text(this.view_title + " · " + total.toLocaleString() + " " + __("pending")).appendTo($views);
 		this.render_table();
 	}
 
@@ -228,31 +266,60 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 		const cards = [
 			{ label: __("Schools"), value: s.schools || 0, cls: "swdr-kpi--schools", hint: __("With open demand") },
 			{ label: __("Open Sales Orders"), value: s.sales_orders || 0, cls: "swdr-kpi--orders", hint: __("Not fully delivered") },
-			{ label: __("Total Pending"), value: s.total_pending || 0, cls: "swdr-kpi--pending", hint: __("Books still due") },
-			{ label: __("MQH Pending"), value: s.mqh_pending || 0, cls: "swdr-kpi--mqh", hint: __("MQH demand") },
-			{ label: __("Qaida Pending"), value: s.qaida_pending || 0, cls: "swdr-kpi--qaida", hint: __("Qaida demand") },
-			{ label: __("Guide Pending"), value: s.guide_pending || 0, cls: "swdr-kpi--guide", hint: __("Guide demand") },
-			{ label: __("KPK Edition Pending"), value: s.kpk_pending || 0, cls: "swdr-kpi--kpk", hint: __("KPK Edition / KPK Textbook Board") },
+			{ label: __("Total Pending"), value: s.total_pending || 0, cls: "swdr-kpi--pending", hint: __("View all breakdowns"), category: "" },
+			...[
+				["MQH", __("MQH Books"), "mqh"],
+				["Qaida", __("Noorani Qaida"), "qaida"],
+				["Guide", __("Teacher Guides"), "guide"],
+				["KPK Edition", __("KP Books"), "kpk"],
+				["Sindhi", __("Sindhi Books"), "sindhi"],
+				["Other", __("Other Books"), "other"],
+			].filter(([category]) => !this.book_type.get_value() || this.book_type.get_value() === category)
+			.map(([category, label, key]) => ({
+				category, label, value: s[key + "_pending"] || 0,
+				cls: "swdr-kpi--" + key, hint: __("View part-wise demand"),
+			})),
 		];
 		$(this.page.body)
 			.find("#swdr-kpis")
 			.html(
 				cards
 					.map(
-						(c) => `
+						(c, i) => `
 					<div class="swdr-kpi-col">
-						<div class="swdr-kpi ${c.cls}">
+						<${c.category == null ? "div" : `button type="button" data-card="${i}" data-category="${c.category}"`} class="swdr-kpi ${c.cls}">
 							<div class="label">${frappe.utils.escape_html(c.label)}</div>
 							<div class="value">${frappe.format(c.value, { fieldtype: "Float", precision: 0 })}</div>
 							<div class="hint">${frappe.utils.escape_html(c.hint || "")}</div>
-						</div>
+						</${c.category == null ? "div" : "button"}>
 					</div>`
 					)
 					.join("")
-			);
+			).find("button[data-card]").on("click", (e) => {
+				const category = cards[e.currentTarget.dataset.card].category;
+				this.breakdown_open = true;
+				this.show_view(category ? "parts" : "rows", category);
+				$(this.page.body).find("#swdr-views")[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+			});
 	}
 
 	columns() {
+		if (this.view !== "rows") {
+			const dimensions = {
+				parts: [{ key: "item_code", label: __("Item Code") }, { key: "item_name", label: __("Book / Part") }, { key: "category", label: __("Book Type") }],
+				provinces: [{ key: "province", label: __("Province") }],
+				cities: [{ key: "city", label: __("City") }, { key: "province", label: __("Province") }],
+			};
+			return [
+				...dimensions[this.view],
+				{ key: "schools", label: __("Schools"), num: true },
+				{ key: "sales_orders", label: __("Open SOs"), num: true },
+				{ key: "total_ordered", label: __("Ordered"), num: true },
+				{ key: "total_delivered", label: __("Delivered"), num: true },
+				{ key: "total_pending", label: __("Pending"), num: true, pending: true },
+				{ key: "sales_order_nos", label: __("Sales Order No"), so_links: true },
+			];
+		}
 		return [
 			{ key: "school_name", label: __("School") },
 			{ key: "sales_order_nos", label: __("Sales Order No"), so_links: true },
@@ -268,6 +335,7 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 			{ key: "qaida_pending", label: __("Qaida Pend"), num: true, pending: true },
 			{ key: "guide_pending", label: __("Guide Pend"), num: true, pending: true },
 			{ key: "kpk_pending", label: __("KPK Edition Pend"), num: true, pending: true },
+			{ key: "sindhi_pending", label: __("Sindhi Pend"), num: true, pending: true },
 			{ key: "other_pending", label: __("Other Pend"), num: true, pending: true },
 			{ key: "last_order_date", label: __("Last Order") },
 			{ key: "earliest_delivery_date", label: __("Earliest Delivery") },
@@ -319,10 +387,17 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 				return `<tr>${cells}</tr>`;
 			})
 			.join("");
+		const footer = cols.map((c, index) => {
+			if (index === 0) return `<th>${__("Total")}</th>`;
+			if (!c.num || ["schools", "sales_orders"].includes(c.key)) return "<th></th>";
+			const total = this.rows.reduce((n, r) => n + Number(r[c.key] || 0), 0);
+			return `<th class="swdr-num">${frappe.format(total, {fieldtype: "Float", precision: 0})}</th>`;
+		}).join("");
 		$(this.page.body).find("#swdr-table").html(`
 			<table class="swdr-table">
 				<thead><tr>${head}</tr></thead>
 				<tbody>${body}</tbody>
+				<tfoot><tr>${footer}</tr></tfoot>
 			</table>
 		`);
 	}
@@ -347,7 +422,7 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 		const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(blob);
-		a.download = `school_wise_demand_report_${frappe.datetime.get_today()}.csv`;
+		a.download = `demand_${this.view}_${this.category || "all"}_${frappe.datetime.get_today()}.csv`;
 		a.click();
 	}
 
@@ -363,7 +438,7 @@ frappe.tif_customization.SchoolWiseDemandReport = class SchoolWiseDemandReport {
 				th{background:#f4f5f6;text-align:left}
 				.swdr-num{text-align:right}
 			</style></head><body>
-			<h2>School Wise Demand Report</h2>
+			<h2>${frappe.utils.escape_html(this.view_title)}</h2>
 			${html}
 			</body></html>
 		`);

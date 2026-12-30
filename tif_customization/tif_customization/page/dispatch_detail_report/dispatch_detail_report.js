@@ -74,6 +74,8 @@ if (typeof window.DispatchDetailReport === "undefined") {
 
 				<div class="row" id="ddr-kpis" style="margin-bottom:16px;"></div>
 
+				<h5>${__("Expenses by dispatch method")}</h5>
+				<div id="ddr-expenses"></div>
 				<div class="table-responsive">
 					<table class="table table-bordered table-hover" id="ddr-table">
 						<thead>
@@ -87,7 +89,7 @@ if (typeof window.DispatchDetailReport === "undefined") {
 								<th>${__("Mode")}</th>
 								<th>${__("Courier")}</th>
 								<th class="text-right">${__("Books")}</th>
-								<th class="text-right">${__("Courier Payable")}</th>
+								<th class="text-right">${__("Dispatch Expense")}</th>
 								<th class="text-right">${__("Books Cost")}</th>
 							</tr>
 						</thead>
@@ -212,9 +214,64 @@ if (typeof window.DispatchDetailReport === "undefined") {
 				}
 				this.data = r.message || { rows: [], summary: {} };
 				this.render_kpis();
+				this.render_expense_methods();
 				this.render_table();
 			},
 		});
+	}
+
+	render_expense_methods() {
+		const $wrap = this.page.main.find("#ddr-expenses").empty();
+		const methods = new Map();
+		for (const mode of this.filters.delivery_mode ? [this.filters.delivery_mode] : ["Courier", "Transport", "By Hand"]) {
+			methods.set(mode, []);
+		}
+		for (const row of this.data.rows) {
+			const mode = row.delivery_mode || __("Unspecified");
+			if (!methods.has(mode)) methods.set(mode, []);
+			methods.get(mode).push(row);
+		}
+		const $buttons = $("<div class='d-flex flex-wrap mb-3' style='gap:12px'>").appendTo($wrap);
+		const $details = $("<div class='table-responsive mb-3' style='max-height:55vh'>").appendTo($wrap);
+		for (const [mode, rows] of methods) {
+			const total = rows.reduce((n, r) => n + flt(r.courier_payable), 0);
+			const $btn = $("<button type='button' class='btn btn-default text-left p-3' style='flex:1' aria-expanded='false'>").appendTo($buttons);
+			$("<strong class='d-block'>").text(mode + " · " + this.fmt_currency(total)).appendTo($btn);
+			$("<span class='small'>").text(__("{0} delivery notes · View expenses", [rows.length])).appendTo($btn);
+			$btn.prop("disabled", !rows.length).on("click", () => {
+				const open = $btn.attr("aria-expanded") === "true";
+				$buttons.children().attr("aria-expanded", "false").removeClass("active");
+				$details.empty();
+				if (open) return;
+				$btn.attr("aria-expanded", "true").addClass("active");
+				const esc = str => frappe.utils.escape_html(String(str || "—"));
+				const body = rows.map(r => {
+					const journals = [...new Set(r.courier_jv_entries.map(j => j.journal_entry))];
+					const links = journals.map(j => `<a href="/app/journal-entry/${encodeURIComponent(j)}">${esc(j)}</a>`).join(", ");
+					const legs = (r.transport_legs || []).map(t =>
+						`${esc(t.pickup)} → ${esc(t.drop_off)} · ${esc(t.vehicle)} · ${this.fmt_currency(t.amount)}`).join("<br>");
+					return `<tr>
+						<td><a href="/app/delivery-note/${encodeURIComponent(r.delivery_note_no)}">${esc(r.delivery_note_no)}</a>
+							${r.is_return ? __("Return") : ""}<br>${esc(frappe.datetime.str_to_user(r.posting_date))}</td>
+						<td>${esc(r.customer_name)}<br>${esc([r.city,r.province].filter(Boolean).join(", "))}</td>
+						<td>${legs || esc([r.courier,r.courier_service,r.courier_mode_of_payment].filter(Boolean).join(" · "))}</td>
+						<td>${this.expense_source(r)}<br>${links}</td>
+						<td class="text-right">${this.fmt_currency(r.courier_payable)}</td></tr>`;
+				}).join("");
+				$details.html(`<table class="table table-bordered table-sm">
+					<thead><tr><th>${__("Delivery Note / Date")}</th><th>${__("Customer / Destination")}</th>
+					<th>${__("Service / Route")}</th><th>${__("Charge source")}</th><th class="text-right">${__("Expense")}</th></tr></thead>
+					<tbody>${body}</tbody><tfoot><tr><th colspan="4">${esc(mode)} · ${__("Total")}</th>
+					<th class="text-right">${this.fmt_currency(total)}</th></tr></tfoot></table>`);
+			});
+		}
+	}
+
+	expense_source(row) {
+		if (row.courier_expense_source === "jv") return __("Journal Entry (actual)");
+		if (row.courier_expense_source === "transport") return __("Transport Charges");
+		if (row.courier_expense_source === "delivery_rate") return __("Delivery Note rate");
+		return __("No charge recorded");
 	}
 
 	render_kpis() {
@@ -222,7 +279,7 @@ if (typeof window.DispatchDetailReport === "undefined") {
 		const cards = [
 			{ label: __("Delivery Notes"), value: s.total_delivery_notes || 0, color: "#0F62FE" },
 			{ label: __("Total Books"), value: this.fmt_num(s.total_books), color: "#198038" },
-			{ label: __("Courier Payable"), value: this.fmt_currency(s.total_courier_payable), color: "#DA1E28", hint: __("Actual JV expense (matches Courier Report)") },
+			{ label: __("Dispatch Expense"), value: this.fmt_currency(s.total_courier_payable), color: "#DA1E28", hint: __("Journal entries, delivery rates or transport charges") },
 			{ label: __("Total Books Cost"), value: this.fmt_currency(s.total_books_cost), color: "#8A3FFC" },
 		];
 
@@ -275,7 +332,7 @@ if (typeof window.DispatchDetailReport === "undefined") {
 					<td class="text-right">
 						${
 							flt(row.courier_payable) > 0
-								? `<a href="#" class="ddr-toggle ddr-courier-link" data-dn="${frappe.utils.escape_html(dn)}" title="${__("Click for courier charge details")}">${this.fmt_currency(row.courier_payable)}</a>`
+								? `<a href="#" class="ddr-toggle ddr-courier-link" data-dn="${frappe.utils.escape_html(dn)}" title="${__("Click for dispatch charge details")}">${this.fmt_currency(row.courier_payable)}</a>`
 								: this.fmt_currency(row.courier_payable)
 						}
 					</td>
@@ -351,12 +408,7 @@ if (typeof window.DispatchDetailReport === "undefined") {
 
 	render_courier_charges_detail(row) {
 		const jvRows = row.courier_jv_entries || [];
-		const sourceLabel =
-			row.courier_expense_source === "jv"
-				? __("Journal Entry (actual)")
-				: row.courier_expense_source === "transport"
-					? __("Transport Charges")
-					: __("Delivery Rate on DN");
+		const sourceLabel = this.expense_source(row);
 
 		const jvTable = jvRows.length
 			? `
@@ -392,7 +444,7 @@ if (typeof window.DispatchDetailReport === "undefined") {
 		return `
 			<div class="ddr-courier-box" style="margin-bottom:14px;padding:12px;border:1px solid #fecaca;border-radius:8px;background:#fff7f7;">
 				<div style="display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;margin-bottom:6px;">
-					<div style="font-size:13px;font-weight:700;color:#b91c1c;">${__("Courier Charges")}</div>
+					<div style="font-size:13px;font-weight:700;color:#b91c1c;">${__("Dispatch Charges")}</div>
 					<div style="font-size:12px;color:#7f1d1d;">
 						${__("Payable")}: <strong>${this.fmt_currency(row.courier_payable)}</strong>
 						· ${__("Source")}: ${frappe.utils.escape_html(sourceLabel)}
@@ -448,13 +500,14 @@ if (typeof window.DispatchDetailReport === "undefined") {
 				"Cartons",
 				"Unit Cost",
 				"Book Cost",
-				"Courier Payable",
+				"Charge source",
+				"Dispatch Expense",
 				"DN Books Cost",
 			].join(","),
 		];
 
 		rows.forEach((row) => {
-			(row.items || [{}]).forEach((it) => {
+			(row.items?.length ? row.items : [{}]).forEach((it, index) => {
 				lines.push(
 					[
 						row.delivery_note_no,
@@ -474,8 +527,9 @@ if (typeof window.DispatchDetailReport === "undefined") {
 						it.custom_cartons || 0,
 						it.unit_cost || 0,
 						it.book_cost || 0,
-						row.courier_payable || 0,
-						row.books_cost || 0,
+						this.csv_cell(this.expense_source(row)),
+						index === 0 ? row.courier_payable || 0 : "",
+						index === 0 ? row.books_cost || 0 : "",
 					].join(",")
 				);
 			});
