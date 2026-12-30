@@ -1,5 +1,10 @@
+// Bundled so this page and its drill-down helpers always come from the same release.
+{% include "tif_customization/public/js/field_visit_drilldown.js" %}
+
 frappe.pages["sme-summary-report-copy"].on_page_load = function (wrapper) {
-	frappe.require("/assets/tif_customization/js/field_visit_drilldown.js", () => {
+	// Load the copy bundled with this page. /assets files stay cached in browsers until the next bench build.
+	frappe.assets.eval_assets("/assets/tif_customization/js/field_visit_drilldown.js", "");
+	Promise.resolve().then(() => {
 		frappe.tif_customization = frappe.tif_customization || {};
 		frappe.tif_customization.hide_school_unapproved = true;
 		const page = frappe.ui.make_app_page({
