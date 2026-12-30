@@ -589,7 +589,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 				<strong>${__("Visit numbers are clickable.")}</strong>
 				${__("Total Visits")} = ${__("every Submitted Field Visit")} (${__("Marketing, Meetings, M&E, Training, Academic / Other")}).
 				${__("Draft and Cancelled are excluded.")}.
-				${__("KPI Activities")} = ${__("Target Base counts that earn points")}.
+				${__("KPI Activities")} = ${__("Target Base counts that earn points")}. ${__("Earned points score each workshop, meeting and official task once, so they are left out of the scored Visits count")}.
 				${__("Click a visit number to open Field Visits. Click Total Points / Earned Points / Overall % to see the Target Base breakdown.")}
 			</div>
 			<div class="sme-sum-meta">
