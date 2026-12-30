@@ -23,6 +23,9 @@ frappe.pages["sme-summary-report-copy"].on_page_show = function () {
 
 frappe.tif_customization = frappe.tif_customization || {};
 
+// Keep in step with CLIENT_BUILD in sme_report_client.py.
+frappe.tif_customization.SME_REPORT_CLIENT_BUILD = 2;
+
 frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 	constructor(page) {
 		this.page = page;
@@ -469,12 +472,20 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		frappe.call({
 			method:
 				"tif_customization.tif_customization.page.sme_summary_report_copy.sme_summary_report_copy.get_report_data",
-			args: { filters },
+			args: { filters: { ...filters, client_build: frappe.tif_customization.SME_REPORT_CLIENT_BUILD } },
 			callback: (r) => {
 				if (!r.message) {
 					$("#sme-sum-body").html(`<p class="text-danger">${__("Failed to load.")}</p>`);
 					return;
 				}
+				const version = r.message.script_version;
+				if (version && this.script_version && version !== this.script_version) {
+					// The report was updated while this tab was open.
+					localStorage.removeItem("_page:sme-summary-report-copy");
+					window.location.reload();
+					return;
+				}
+				this.script_version = version;
 				this.data = r.message;
 				this.update_supervisor_hint(r.message);
 				this.render(r.message);
@@ -1364,6 +1375,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 				submitted_only: ctx.submitted_only || 1,
 				// Roster-wide only when no SME and no supervisor filter on the page.
 				sme_roster: staff || supervisor ? 0 : 1,
+				client_build: frappe.tif_customization.SME_REPORT_CLIENT_BUILD,
 				hideUnapproved: true,
 				cardLabel,
 				cardCount,
@@ -2738,6 +2750,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 						province: filters.province || "",
 						city: filters.city || "",
 						submitted_only: filters.submitted_only || 1,
+						client_build: frappe.tif_customization.SME_REPORT_CLIENT_BUILD,
 						hideUnapproved: true,
 						cardLabel,
 						cardCount,
@@ -2940,6 +2953,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 				city: ctx.city || "",
 				submitted_only: ctx.submitted_only || 1,
 				sme_roster: 0,
+				client_build: frappe.tif_customization.SME_REPORT_CLIENT_BUILD,
 				hideUnapproved: true,
 				cardLabel:
 					$(this).attr("data-card-label") ||

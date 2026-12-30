@@ -112,6 +112,7 @@ doctype_list_js = {
 # }
 
 boot_session = "tif_customization.tif_customization.overrides.workspace_sidebar.boot_session"
+extend_bootinfo = ["tif_customization.tif_customization.sme_report_client.extend_bootinfo"]
 
 # Generators
 # ----------

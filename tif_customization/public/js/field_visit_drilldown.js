@@ -332,6 +332,7 @@ frappe.tif_customization.open_visit_drilldown = function (opts) {
 				submitted_only: opts.submitted_only || opts.submitted || 0,
 				sme_roster: opts.sme_roster || 0,
 				sme_kpi: opts.sme_kpi || 0,
+				client_build: opts.client_build || 0,
 			},
 			metric,
 			staff,

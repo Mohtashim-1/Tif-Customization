@@ -426,8 +426,14 @@ def get_report_data(filters=None):
 
 	# Province / City must narrow every card and table column (KPI activities, points,
 	# outcomes, school counts) — not only the SME list. Scope all visit-date queries.
+	from tif_customization.tif_customization import sme_report_client
+
+	if sme_report_client.is_outdated(filters):
+		sme_report_client.prompt_refresh()
 	with visit_location_scope(filters.get("province"), filters.get("city")):
-		return _get_report_data(filters)
+		data = _get_report_data(filters)
+	data["script_version"] = sme_report_client.script_version()
+	return data
 
 
 def _get_report_data(filters):

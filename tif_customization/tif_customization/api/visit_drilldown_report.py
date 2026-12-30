@@ -16,6 +16,11 @@ import frappe
 @frappe.whitelist()
 def get_visit_drilldown(filters=None, metric=None, staff=None):
 	from tif_customization.tif_customization.api import field_visit_drilldown as mod
+	from tif_customization.tif_customization.sme_report_client import outdated_participants_drilldown
+
+	fallback = outdated_participants_drilldown(mod._parse(filters), metric, staff)
+	if fallback is not None:
+		return fallback
 
 	importlib.reload(mod)
 	return mod.get_visit_drilldown(filters=filters, metric=metric, staff=staff)
