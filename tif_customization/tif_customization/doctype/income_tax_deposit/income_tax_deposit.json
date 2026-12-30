@@ -1,0 +1,126 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "autoname": "hash",
+ "creation": "2026-12-30 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "payroll_month",
+  "cb1",
+  "deposit_date",
+  "deposit_bank",
+  "branch_city",
+  "cpr_no"
+ ],
+ "fields": [
+  {
+   "default": "The ILM Foundation",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "description": "Salary month the tax was deducted for. Any date in that month works.",
+   "fieldname": "payroll_month",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Payroll Month",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "deposit_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date of Deposit"
+  },
+  {
+   "fieldname": "deposit_bank",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "SBP/NBP/Treasury"
+  },
+  {
+   "fieldname": "branch_city",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Branch/City"
+  },
+  {
+   "fieldname": "cpr_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Challan/Treasury No/CPR No."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-30 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "Income Tax Deposit",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "import": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "payroll_month",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "cpr_no",
+ "track_changes": 1
+}

@@ -418,6 +418,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Income Tax Certificate",
+   "link_count": 0,
+   "link_to": "income-tax-certificate",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Accounts",
    "link_count": 19,
    "onboard": 0,

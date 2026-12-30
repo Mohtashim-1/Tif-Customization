@@ -1,0 +1,158 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sec_company",
+  "company_name",
+  "company_address",
+  "company_ntn",
+  "cb1",
+  "signatory_name",
+  "signatory_title",
+  "sec_cert",
+  "tax_section",
+  "nature",
+  "gross_basis",
+  "cb2",
+  "deposit_date_format",
+  "show_employee_address",
+  "show_letterhead"
+ ],
+ "fields": [
+  {
+   "fieldname": "sec_company",
+   "fieldtype": "Section Break",
+   "label": "Company / Office Collecting the Tax"
+  },
+  {
+   "default": "The ILM Foundation",
+   "fieldname": "company_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "reqd": 1
+  },
+  {
+   "default": "245-1/I, PECHS, Block-6, Karachi.",
+   "fieldname": "company_address",
+   "fieldtype": "Data",
+   "label": "Address"
+  },
+  {
+   "default": "3537550-7 & F722743",
+   "fieldname": "company_ntn",
+   "fieldtype": "Data",
+   "label": "NTN"
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Leave blank to fill in by hand.",
+   "fieldname": "signatory_name",
+   "fieldtype": "Data",
+   "label": "Signatory Name"
+  },
+  {
+   "fieldname": "signatory_title",
+   "fieldtype": "Data",
+   "label": "Signatory Title"
+  },
+  {
+   "fieldname": "sec_cert",
+   "fieldtype": "Section Break",
+   "label": "Certificate"
+  },
+  {
+   "default": "149",
+   "fieldname": "tax_section",
+   "fieldtype": "Data",
+   "label": "Under Section",
+   "reqd": 1
+  },
+  {
+   "default": "Salary",
+   "fieldname": "nature",
+   "fieldtype": "Data",
+   "label": "On Account Of",
+   "reqd": 1
+  },
+  {
+   "default": "Gross Salary + Arrears",
+   "description": "Used for 'on the value/amount of Rupee'. Reimbursements are never included. Can be overridden per employee.",
+   "fieldname": "gross_basis",
+   "fieldtype": "Select",
+   "label": "Gross Amount Basis",
+   "options": "Gross Salary + Arrears\nGross Salary + Arrears + Bonus\nGross Salary + All Allowances",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Month, Year",
+   "description": "Month, Year prints as 'January, 2026'. Full Date prints as '21-01-2026'.",
+   "fieldname": "deposit_date_format",
+   "fieldtype": "Select",
+   "label": "Date of Deposit Format",
+   "options": "Month, Year\nFull Date"
+  },
+  {
+   "default": "1",
+   "fieldname": "show_employee_address",
+   "fieldtype": "Check",
+   "label": "Print Employee Address"
+  },
+  {
+   "default": "1",
+   "description": "Untick when printing on pre-printed letterhead paper.",
+   "fieldname": "show_letterhead",
+   "fieldtype": "Check",
+   "label": "Print Letterhead"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-30 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "Tax Certificate Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR User",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

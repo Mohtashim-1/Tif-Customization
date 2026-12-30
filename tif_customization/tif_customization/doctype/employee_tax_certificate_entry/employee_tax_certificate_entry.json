@@ -1,0 +1,77 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 14:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "payroll_month",
+  "gross_amount",
+  "tax_amount",
+  "deposit_date",
+  "deposit_bank",
+  "branch_city",
+  "cpr_no"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "payroll_month",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Payroll Month",
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "gross_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Gross Amount",
+   "non_negative": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "tax_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Tax Deducted",
+   "non_negative": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "deposit_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date of Deposit"
+  },
+  {
+   "fieldname": "deposit_bank",
+   "fieldtype": "Data",
+   "label": "SBP/NBP/Treasury"
+  },
+  {
+   "fieldname": "branch_city",
+   "fieldtype": "Data",
+   "label": "Branch/City"
+  },
+  {
+   "columns": 2,
+   "fieldname": "cpr_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Challan/Treasury No/CPR No."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-30 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tif Customization",
+ "name": "Employee Tax Certificate Entry",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
