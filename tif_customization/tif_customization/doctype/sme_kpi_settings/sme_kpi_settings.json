@@ -6,8 +6,6 @@
  "field_order": [
   "policy_note",
   "section_weights",
-  "activity_weight",
-  "outcome_weight",
   "count_submitted_only",
   "section_regions",
   "regions",
@@ -28,21 +26,7 @@
   {
    "fieldname": "section_weights",
    "fieldtype": "Section Break",
-   "label": "Overall Score"
-  },
-  {
-   "default": "70",
-   "description": "Share of Overall %. Enter 70 for 70%.",
-   "fieldname": "activity_weight",
-   "fieldtype": "Percent",
-   "label": "Activity Weight"
-  },
-  {
-   "default": "30",
-   "description": "Share of Overall %. Enter 30 for 30%.",
-   "fieldname": "outcome_weight",
-   "fieldtype": "Percent",
-   "label": "Outcome Weight"
+   "label": "Field Visits Counted"
   },
   {
    "default": "1",
@@ -98,7 +82,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-17 12:40:00.000000",
+ "modified": "2026-12-30 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tif Customization",
  "name": "SME KPI Settings",

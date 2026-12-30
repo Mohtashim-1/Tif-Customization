@@ -321,12 +321,13 @@ def _metric_condition(metric: str, alias: str = "fv") -> str:
 	if m == "online_participants":
 		return f"""{a}.type IN ('Workshop Conducted', 'Workshop', 'Workshop Arranged', 'Training')
 			AND LOWER(IFNULL({a}.training_mode, '')) LIKE '%%online%%'"""
+	# Model schools are newly registered schools only.
 	if m == "model_school_a":
-		return f"({registered_school_sql(a)}) AND {department_count_sql(a)} >= 3 AND ({named})"
+		return f"({_metric_condition('new_schools', a)}) AND {department_count_sql(a)} >= 3"
 	if m == "model_school_b":
-		return f"({registered_school_sql(a)}) AND {department_count_sql(a)} = 2 AND ({named})"
+		return f"({_metric_condition('new_schools', a)}) AND {department_count_sql(a)} = 2"
 	if m == "model_school_c":
-		return f"({registered_school_sql(a)}) AND {department_count_sql(a)} <= 1 AND ({named})"
+		return f"({_metric_condition('new_schools', a)}) AND {department_count_sql(a)} <= 1"
 	if m == "model_a":
 		return f"({_number_of_school_sql(a)}) AND {department_count_sql(a)} >= 3"
 	if m == "model_b":
@@ -1517,7 +1518,7 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 	city = (filters.get("city") or "").strip()
 	docstatus_sql = "fv.docstatus = 1" if submitted_only else "fv.docstatus < 2"
 	metric_condition = _metric_condition(metric, "fv")
-	if sme_kpi and metric in ("model_school_a", "model_school_b", "model_school_c"):
+	if metric in ("model_school_a", "model_school_b", "model_school_c"):
 		# Classify below using the maximum department count across each school's visits.
 		metric_condition = f"({registered_school_sql('fv')}) AND ({_has_named_school_sql('fv')})"
 	conditions = [
@@ -1576,11 +1577,12 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 		params["city"] = city
 
 	where_sql = " AND ".join(f"({c})" for c in conditions)
-	if sme_kpi and metric in ("model_school_a", "model_school_b", "model_school_c"):
+	if metric in ("model_school_a", "model_school_b", "model_school_c"):
 		school_key = _school_key_sql("fv")
 		model_rows = frappe.db.sql(
 			f"""
-			SELECT fv.name, {school_key} AS school_key, {department_count_sql('fv')} AS model_dept
+			SELECT fv.name, {school_key} AS school_key, {department_count_sql('fv')} AS model_dept,
+				CASE WHEN ({_metric_condition('new_schools', 'fv')}) THEN 1 ELSE 0 END AS is_new
 			FROM `tabField Visit` fv
 			WHERE {where_sql}
 			""",
@@ -1588,9 +1590,12 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 			as_dict=True,
 		)
 		max_dept = {}
+		new_schools = set()
 		for row in model_rows:
 			key = row.school_key
 			max_dept[key] = max(max_dept.get(key, 0), cint(row.model_dept))
+			if cint(row.is_new):
+				new_schools.add(key)
 
 		def matches_model(dept):
 			if metric == "model_school_a":
@@ -1599,7 +1604,11 @@ def get_visit_drilldown(filters=None, metric=None, staff=None):
 				return dept == 2
 			return dept <= 1
 
-		model_names = [row.name for row in model_rows if matches_model(max_dept[row.school_key])]
+		model_names = [
+			row.name
+			for row in model_rows
+			if row.school_key in new_schools and matches_model(max_dept[row.school_key])
+		]
 		params["kpi_model_names"] = tuple(model_names) or ("__none__",)
 		where_sql += " AND fv.name IN %(kpi_model_names)s"
 	rows = frappe.db.sql(
@@ -1835,7 +1844,7 @@ def get_total_schools_by_province(filters=None):
 		params["staff_tokens"] = tuple(t.lower() for t in team_tokens) or ("__none__",)
 		conditions.append(staff_match_sql("fv", "staff_tokens"))
 	elif cint(filters.get("sme_roster") or 0):
-		# Same SME / FO roster as the Model A/B/C split, so A + B + C = Active + Active New
+		# Same SME / FO roster as the other outcome cards.
 		from tif_customization.tif_customization.page.sme_summary_report_copy.sme_summary_report_copy import (
 			_get_sme_staff,
 			_staff_token_list,

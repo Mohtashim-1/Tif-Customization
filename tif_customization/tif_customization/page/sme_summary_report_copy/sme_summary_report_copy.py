@@ -43,16 +43,16 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 from tif_customization.tif_customization.sme_kpi_policy import (
 	averaged_rows,
 	collect_actuals,
+	outcome_achievement,
 	outcome_targets,
-	overall_percent,
 	per_day_points,
 	region_label,
 	resolve_working_days,
 	score_actuals,
 	resolve_staff_days,
-	weights_percent,
 	with_yearly_actuals,
 )
+from tif_customization.tif_customization.sme_training_sessions import get_sme_onsite_sessions
 
 SME_DESIGNATION = "School Marketing Executive"
 
@@ -139,7 +139,7 @@ def _outcome_columns():
 
 
 def _summary_outcome_columns():
-	"""New Registered + outcomes, then Model A / B / C as Active Schools split."""
+	"""New Registered + outcomes, with Model A / B / C as the split of new registered schools."""
 	models = (
 		{
 			"key": "outcome_model_school_a",
@@ -466,6 +466,8 @@ def _get_report_data(filters):
 		}
 
 	staff_rows = _get_sme_staff(filters)
+	# Training sessions are filtered by their own location, so keep the full roster here.
+	roster_rows = staff_rows
 	# SME filter alone: Field Supervisors card must not stay org-wide (usually 3).
 	# Show only supervisors that are the selected SME themselves (often 0).
 	if employee_filter and not supervisor:
@@ -646,11 +648,6 @@ def _get_report_data(filters):
 			with_yearly_actuals(actuals, ytd_actuals, staff_region), staff_region
 		)
 		row["activity_pct"] = flt(score_pct, 2)
-		row["overall_pct"] = flt(
-			overall_percent(score_pct, ytd_actuals.get("_outcome_pct", row.get("outcome_pct"))), 2
-		)
-		row["percentage"] = row["overall_pct"]
-		row["score"] = row["overall_pct"]
 		# Visit From→To new active registered schools (services running).
 		period_tokens = list(
 			{
@@ -712,7 +709,7 @@ def _get_report_data(filters):
 		for k, v in totals.items()
 		if k not in ("score",)
 	}
-	# Footer Activity % = earned ÷ expected. Overall % is the average officer Overall %.
+	# Footer Activity % = earned ÷ expected.
 	totals_out["activity_pct"] = flt(
 		(totals.get("earned_points", 0) / totals.get("total_points", 0) * 100)
 		if totals.get("total_points")
@@ -721,9 +718,7 @@ def _get_report_data(filters):
 	)
 	if len(rows) == 1:
 		working_days = rows[0]["working_days"]
-	overall_vals = [flt(r.get("overall_pct")) for r in averaged_rows(rows)]
-	totals_out["percentage"] = flt(sum(overall_vals) / len(overall_vals), 2) if overall_vals else 0
-	totals_out["overall_pct"] = totals_out["percentage"]
+	totals_out["percentage"] = totals_out["activity_pct"]
 	totals_out["score"] = totals_out["percentage"]
 	totals_out["points_breakdown"] = _sum_points_breakdown(rows)
 	totals_out["working_days"] = working_days
@@ -759,7 +754,7 @@ def _get_report_data(filters):
 		okey = f"outcome_{cfg['key']}"
 		if cfg["key"] in period_outcome:
 			totals_out[okey] = period_outcome[cfg["key"]]["actual"]
-	# Model C is the rest of Registered Schools. The footer is that distinct total,
+	# Model C is the rest of the new registered schools. The footer is that distinct total,
 	# not the sum of each officer's column.
 	totals_out["outcome_model_school_c"] = cint(
 		(period_outcome.get("model_school_c") or {}).get("actual") or 0
@@ -776,6 +771,17 @@ def _get_report_data(filters):
 	if outcome_fy_from > outcome_fy_to:
 		outcome_fy_from = outcome_fy_to
 	outcome_fy = _report_outcome_fy_totals(staff_rows, outcome_fy_from, outcome_fy_to)
+	# Workshop card: onsite SME sessions from the Teacher Training Dashboard source.
+	workshop_sessions = get_sme_onsite_sessions(
+		roster_rows, outcome_fy_from, outcome_fy_to, province=filter_province, city=filter_city
+	)
+	outcome_fy["workshop_conducted"] = {
+		"actual": len(workshop_sessions),
+		"yearly_min": 0,
+		"metric": "workshop_conducted",
+		"label": _("Workshop"),
+		"sessions": workshop_sessions,
+	}
 	outcome_fy_label = f"{outcome_fy_from.strftime('%d-%b-%Y')} → {outcome_fy_to.strftime('%d-%b-%Y')}"
 	# Outcomes card = full FY (1 July→today). Overview card uses kpis.new_schools_period (Visit From→To).
 	fy_new_schools = dict(outcome_fy.get("new_schools") or {})
@@ -821,7 +827,7 @@ def _get_report_data(filters):
 			"metric": "total_schools",
 			"label": _("Total Schools"),
 		}
-		# Active Schools = Active + Active New (matches Model A+B+C / programs running)
+		# Active Schools = Active + Active New (programs running)
 		outcome_fy["active_schools"] = {
 			"actual": cint(prov_totals.get("active") or 0)
 			+ cint(prov_totals.get("active_new") or 0),
@@ -875,7 +881,6 @@ def _get_report_data(filters):
 		"outcome_fy_label": outcome_fy_label,
 		"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
 		"working_days": working_days,
-		"kpi_weights": weights_percent(),
 		"supervisor": supervisor,
 		"supervisor_label": _supervisor_label(supervisor) if supervisor else "",
 		"supervisors": supervisors,
@@ -1052,17 +1057,6 @@ def _report_outcome_fy_totals(staff_rows, ytd_from, to_date):
 		"metric": "model_school_c",
 		"label": _("Model C"),
 	}
-	visit_stats = _load_visit_stats(ytd_from, to_date, staff_rows) if staff_rows else {}
-	workshop_n = sum(
-		cint((visit_stats.get(staff["key"]) or {}).get("workshop_conducted") or 0)
-		for staff in staff_rows
-	)
-	out["workshop_conducted"] = {
-		"actual": workshop_n,
-		"yearly_min": 0,
-		"metric": "workshop_conducted",
-		"label": _("Workshop"),
-	}
 	for key, label in (
 		("active_schools", _("Active Schools")),
 		("inactive_schools", _("Inactive Schools")),
@@ -1099,7 +1093,7 @@ def _outcome_row_fields(staff, ytd_from, to_date, region="karachi", yearly_actua
 		key = cfg["key"]
 		actual = flt(ytd.get(key, 0))
 		target = flt(cfg["target"])
-		pct = min(100.0, actual / target * 100) if target else 0.0
+		pct = outcome_achievement(actual, target)
 		fields[f"outcome_{key}"] = flt(actual, 2) if key == "workshop_registration" else cint(actual)
 		fields[f"outcome_{key}_pct"] = flt(pct, 2)
 		fields[f"outcome_{key}_target"] = target
@@ -1112,7 +1106,6 @@ def _outcome_row_fields(staff, ytd_from, to_date, region="karachi", yearly_actua
 	fields["outcome_pct"] = flt(sum(pcts) / len(pcts), 2) if pcts else 0.0
 	if yearly_actuals is not None:
 		yearly_actuals.update(ytd)
-		yearly_actuals["_outcome_pct"] = sum(pcts) / len(pcts) if pcts else 0.0
 	return fields
 
 

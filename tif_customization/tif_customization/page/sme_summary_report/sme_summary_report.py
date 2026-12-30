@@ -38,13 +38,11 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	averaged_rows,
 	collect_actuals,
 	outcome_percent,
-	overall_percent,
 	per_day_points,
 	region_label,
 	resolve_working_days,
 	score_actuals,
 	resolve_staff_days,
-	weights_percent,
 	with_yearly_actuals,
 )
 
@@ -337,9 +335,6 @@ def get_report_data(filters=None):
 		)
 		row["activity_pct"] = flt(score_pct, 2)
 		row["outcome_pct"] = flt(outcome_pct, 2)
-		row["overall_pct"] = flt(overall_percent(score_pct, outcome_pct), 2)
-		row["percentage"] = row["overall_pct"]
-		row["score"] = row["overall_pct"]
 		rows.append(row)
 		for k in (
 			"followup",
@@ -378,9 +373,7 @@ def get_report_data(filters=None):
 	)
 	if len(rows) == 1:
 		working_days = rows[0]["working_days"]
-	overall_vals = [flt(r.get("overall_pct")) for r in averaged_rows(rows)]
-	totals_out["percentage"] = flt(sum(overall_vals) / len(overall_vals), 2) if overall_vals else 0
-	totals_out["overall_pct"] = totals_out["percentage"]
+	totals_out["percentage"] = totals_out["activity_pct"]
 	outcome_vals = [flt(r.get("outcome_pct")) for r in averaged_rows(rows)]
 	totals_out["outcome_pct"] = flt(sum(outcome_vals) / len(outcome_vals), 2) if outcome_vals else 0
 	totals_out["score"] = totals_out["percentage"]
@@ -395,7 +388,6 @@ def get_report_data(filters=None):
 		"from_date": str(from_date),
 		"to_date": str(to_date),
 		"working_days": working_days,
-		"kpi_weights": weights_percent(),
 		"supervisor": supervisor,
 		"supervisor_label": _supervisor_label(supervisor) if supervisor else "",
 		"supervisors": supervisors,

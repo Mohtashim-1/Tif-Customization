@@ -22,7 +22,6 @@ from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	increment_scale,
 	outcome_percent,
-	overall_percent,
 	per_day_points,
 	points_for,
 	region_label,
@@ -80,12 +79,7 @@ def get_report_data(filters=None):
 		for rk in REGION_KEYS
 	}
 
-	# Increment tier uses the officer's assigned region (Excel sheet type)
 	outcome_by_region = {rk: outcome_percent(rk, ytd_actuals) for rk in REGION_KEYS}
-	overall_by_region = {
-		rk: overall_percent(region_totals[rk]["percent"], outcome_by_region[rk]) for rk in REGION_KEYS
-	}
-	focus_percent = overall_by_region.get(region) or 0
 	visit_bd = get_visit_type_breakdown(
 		from_date,
 		to_date,
@@ -141,11 +135,6 @@ def get_report_data(filters=None):
 			{
 				"label": _("Outcome %"),
 				"values": {rk: flt(outcome_by_region[rk], 2) for rk in REGION_KEYS},
-				"suffix": "%",
-			},
-			{
-				"label": _("Overall %"),
-				"values": {rk: flt(overall_by_region[rk], 2) for rk in REGION_KEYS},
 				"bold": True,
 				"suffix": "%",
 			},
@@ -161,12 +150,13 @@ def get_report_data(filters=None):
 		"submitted_only": 1 if submitted_only() else 0,
 		"fiscal_by_region": fiscal_by_region,
 		"increment_scale": increment_scale(),
-		"increment_tier": _increment_tier(focus_percent),
+		"increment_tier": None,
 		"visit_total": visit_bd.get("total") or 0,
 		"visit_breakdown": visit_bd.get("breakdown") or [],
 		"footnotes": [
-			_("* Model School A: Affiliated with at least one Program of 3 departments."),
-			_("** Model School B: Affiliated with at least one Program of 2 departments."),
+			_("* Model School A: Newly registered school with at least one Program of 3 departments."),
+			_("** Model School B: Newly registered school with at least one Program of 2 departments."),
+			_("Outcome % = average of (actual ÷ yearly minimum × 100) for each outcome from 1 July. Achievement above the minimum counts above 100%."),
 			_("Total expected target points depend on total number of working days."),
 			_("Officer Type / Division selects which Excel sheet targets apply (Karachi / Urban / Rural)."),
 			_("Visits counts only Marketing, Follow up and Monitoring visits. Total visits above still counts every Field Visit. Click any Act number to see those documents."),

@@ -1,6 +1,6 @@
 # Copyright (c) 2026, The Ilm Foundation and contributors
 # License: MIT
-"""SME KPI Details — activity (70%) + outcome (30%) from Field Visit."""
+"""SME KPI Details — activity % and outcome % from Field Visit."""
 
 from __future__ import annotations
 
@@ -31,23 +31,20 @@ from tif_customization.tif_customization.page.smes_target_base___k.smes_target_b
 )
 from tif_customization.tif_customization.sme_kpi_policy import (
 	increment_scale,
+	outcome_achievement,
 	outcome_targets,
 	per_day_points,
 	region_label,
 	submitted_only,
-	weights,
 )
 from tif_customization.tif_customization.page.smes_target_base___k.smes_target_base___k import (
 	_count_actuals,
 	_fiscal_year_start,
-	_increment_tier,
 	_resolve_field_officer,
 	_staff_match_tokens,
 	get_staff_options as _get_staff_options,
 )
 
-ACTIVITY_WEIGHT = 0.70
-OUTCOME_WEIGHT = 0.30
 SHEET_KEYS = ("karachi", "punjab", "urban", "rural")
 
 # Yearly compulsory mins from KPI Details policy (all areas)
@@ -92,8 +89,6 @@ VISIT_DETAIL_PARTS = (
 
 # Active: schools where any book, workshop, or program is running (distinct school names).
 ACTIVE_SCHOOL_SQL = registered_school_sql("fv")
-# Kept for model A/B/C split (same as Active Schools).
-NEW_SCHOOL_SQL = ACTIVE_SCHOOL_SQL
 # New Active Registered: new onboarded schools where TIF services are running.
 ONBOARDED_SCHOOL_SQL = f"""(
 	(
@@ -145,8 +140,6 @@ def get_report_data(filters=None):
 			"to_date": str(to_date),
 			"ytd_from": str(ytd_from),
 			"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
-			"activity_weight": detail.get("activity_weight"),
-			"outcome_weight": detail.get("outcome_weight"),
 			**detail,
 		}
 
@@ -192,7 +185,6 @@ def get_report_data(filters=None):
 				"activity_target": row.get("activity_target"),
 				"activity_pct": row.get("activity_pct"),
 				"outcome_pct": row.get("outcome_pct"),
-				"overall_pct": row.get("overall_pct"),
 				"new_schools": _outcome_actual(row, "new_schools"),
 				"enrolment": _outcome_actual(row, "enrolment"),
 				"quiz": _outcome_actual(row, "quiz"),
@@ -200,15 +192,13 @@ def get_report_data(filters=None):
 			}
 		)
 
-	rows.sort(key=lambda r: (-flt(r.get("overall_pct") or 0), (r.get("staff_label") or "").lower()))
+	rows.sort(key=lambda r: (-flt(r.get("activity_pct") or 0), -flt(r.get("outcome_pct") or 0), (r.get("staff_label") or "").lower()))
 	return {
 		"mode": "summary",
 		"from_date": str(from_date),
 		"to_date": str(to_date),
 		"ytd_from": str(ytd_from),
 		"fiscal_year_label": f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}",
-		"activity_weight": weights()[0],
-		"outcome_weight": weights()[1],
 		"rows": rows,
 		"footnotes": _footnotes(),
 	}
@@ -268,7 +258,7 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 	for cfg in outcome_targets(sheet):
 		actual = flt(ytd_actuals.get(cfg["key"], 0))
 		target = flt(cfg["target"])
-		pct = min(100.0, actual / target * 100) if target else 0.0
+		pct = outcome_achievement(actual, target)
 		if target:
 			outcome_pcts.append(pct)
 		outcome_rows.append(
@@ -282,8 +272,6 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 			}
 		)
 	outcome_pct = sum(outcome_pcts) / len(outcome_pcts) if outcome_pcts else 0.0
-	activity_weight, outcome_weight = weights()
-	overall_pct = activity_weight * activity_pct + outcome_weight * outcome_pct
 	fy_start_year = cint(filters.get("fiscal_year_start") or _fiscal_year_start(to_date.year, to_date.month))
 
 	months = []
@@ -301,7 +289,8 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 	yearly_achievement_pct = (
 		(ytd_activity_actual / yearly_target_score * 100) if yearly_target_score else 0.0
 	)
-	increment_tier = _increment_tier(overall_pct)
+	# The band needs one combined score, and no combined score is calculated.
+	increment_tier = None
 
 	visit_bd = get_visit_type_breakdown(
 		from_date,
@@ -330,7 +319,6 @@ def _staff_detail(staff, from_date, to_date, ytd_from, filters, officer_row=None
 		"activity_pct": flt(activity_pct, 2),
 		"outcome_rows": outcome_rows,
 		"outcome_pct": flt(outcome_pct, 2),
-		"overall_pct": flt(overall_pct, 2),
 		"months": months,
 		"ytd_activity_actual": flt(ytd_activity_actual, 2),
 		"ytd_activity_expected": flt(ytd_activity_expected, 2),
@@ -512,9 +500,10 @@ def _visit_count(from_date, to_date, tokens, extra_sql):
 
 
 def _registered_model_split(from_date, to_date, tokens):
-	"""Registered schools once each: Model A = 3 departments, B = 2, C = the rest.
+	"""Newly registered schools once each: Model A = 3 departments, B = 2, C = the rest.
 
-	A + B + C equals Registered Schools (active / any program).
+	A + B + C equals New Active Registered Schools. Existing schools are excluded.
+	The department count is the highest seen on any visit to that school in the period.
 	"""
 	visit_day = visit_day_sql("fv")
 	school = _school_expr("fv")
@@ -532,10 +521,11 @@ def _registered_model_split(from_date, to_date, tokens):
 			WHERE fv.docstatus = 1
 			  AND {visit_day} BETWEEN %(from_date)s AND %(to_date)s
 			  AND {_staff_where(tokens)}
-			  AND ({NEW_SCHOOL_SQL})
+			  AND ({ACTIVE_SCHOOL_SQL})
 			  AND {school} IS NOT NULL
 			  AND {school} != ''
 			GROUP BY 1
+			HAVING MAX(CASE WHEN {ONBOARDED_SCHOOL_SQL} THEN 1 ELSE 0 END) = 1
 		) schools
 		""",
 		params,
@@ -754,12 +744,9 @@ def _footnotes():
 			per_day_points("urban"),
 			per_day_points("rural"),
 		),
-		_("Outcome % = average of yearly compulsory mins (YTD). A minimum of 0 is skipped for that region."),
-		_(
-			"Overall % = {0}% activity + {1}% outcome. Annual increment band uses Overall %."
-		).format(flt(weights()[0] * 100, 0), flt(weights()[1] * 100, 0)),
-		_("* Model School A: Affiliated with at least one Program of 3 departments."),
-		_("** Model School B: Affiliated with at least one Program of 2 departments."),
+		_("Outcome % = average of (actual ÷ yearly minimum × 100) for each outcome from 1 July. Achievement above the minimum counts above 100%. A minimum of 0 is skipped for that region."),
+		_("* Model School A: Newly registered school with at least one Program of 3 departments."),
+		_("** Model School B: Newly registered school with at least one Program of 2 departments."),
 		_("*** Total expected target points depend on total no of working days."),
 	]
 

@@ -251,7 +251,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					(Karachi 6, Urban / Punjab 5, Rural 4).
 					<strong>Total Earned Points</strong> = KPI points from Target Base.
 					<strong>Activity %</strong> = earned ÷ total points.
-					<strong>Overall %</strong> = 70% activity + 30% outcome, same as SME KPI Details.
+					<strong>Outcome %</strong> = average achievement of yearly outcome targets from 1 July, including achievement above 100%.
 					<strong>KPI Activities</strong> are the Target Base counts that make up earned points
 					(visits, workshops, Ulama meetings, academic, etc.). Only Marketing, Follow up and Monitoring visits earn visit points.
 					Workshop score uses session count, not participant heads.
@@ -800,12 +800,12 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							label: __("Workshop Conducted through SME (Onsite)"),
 							value: this.fmt(ws.actual),
 							style: "workshop",
-							metric: "workshop_conducted",
+							cardKind: "sme_onsite_sessions",
 							outcomeFy: true,
 							inProgress: true,
-							hint: data.outcome_fy_label
-								? __("Workshop Conducted / Workshop · {0}", [data.outcome_fy_label])
-								: __("Workshop Conducted / Workshop · 1 July to date"),
+							hint: __("Onsite sessions · Teacher Training Dashboard · {0}", [
+								data.outcome_fy_label || __("1 July to date"),
+							]),
 						},
 						card,
 					];
@@ -894,11 +894,10 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							label: __("Active Schools"),
 							value: this.fmt(((data.outcome_fy || {}).active_schools || {}).actual),
 							style: "model-a",
-							cardKind: "active_school_models",
-							highlightTargets: "model_school_a,model_school_b,model_school_c",
+							cardKind: "total_schools_by_province",
 							outcomeFy: true,
 							hint: __(
-								"Active + New Active Registered School. Model A + B + C. Click for model split."
+								"Active + New Active Registered School. Click for province-wise school counts."
 							),
 						},
 						{
@@ -942,9 +941,10 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							),
 							style: "outcome",
 							cardKind: "active_school_by_staff",
+							highlightTargets: "model_school_a,model_school_b,model_school_c",
 							outcomeFy: true,
 							hint: __(
-								"Fiscal year only ({0}): new schools with TIF services running from 1 July to date. Not Visit From–To.",
+								"Fiscal year only ({0}): new schools with TIF services running from 1 July to date. Not Visit From–To. Model A + B + C.",
 								[data.outcome_fy_label || __("1 July to date")]
 							),
 						},
@@ -966,7 +966,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							style: "model-a",
 							metric: "model_school_a",
 							outcomeFy: true,
-							hint: __("Registered schools in 3 departments. Model A + B + C = Active Schools."),
+							hint: __("Newly registered schools in 3 departments. Model A + B + C = New Active Registered School."),
 						},
 						{
 							label: __("Model B"),
@@ -974,7 +974,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							style: "model-b",
 							metric: "model_school_b",
 							outcomeFy: true,
-							hint: __("Registered schools in 2 departments. Model A + B + C = Active Schools."),
+							hint: __("Newly registered schools in 2 departments. Model A + B + C = New Active Registered School."),
 						},
 						{
 							label: __("Model C"),
@@ -982,7 +982,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							style: "model-c",
 							metric: "model_school_c",
 							outcomeFy: true,
-							hint: __("Other registered schools. Model A + B + C = Active Schools."),
+							hint: __("Other newly registered schools. Model A + B + C = New Active Registered School."),
 						},
 						{
 							label: __("Number of School (Monthly)"),
@@ -1127,7 +1127,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		const kpiCols = this.kpi_columns(data);
 		const activityCols = [...visitCols, ...kpiCols];
 		const outcomeCols = this.outcome_subcolumns(data);
-		const colCount = 4 + activityCols.length + outcomeCols.length + 3 + 6;
+		const colCount = 4 + activityCols.length + outcomeCols.length + 3 + 5;
 
 		const tail_tds = (src, visitStaff, expenseStaff) => `
 					${this.expense_td(src, expenseStaff)}
@@ -1161,7 +1161,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			<div class="sme-sum-break">
 				<strong>${__("Activity counts are clickable.")}</strong>
 				${__("Same activities as SME KPI Details — Visits (Marketing, Monitoring, Follow up) plus Target Base KPI rows.")}
-				${__("Click a number to open Field Visits. Click Expenses to see recorded KM, rate, and how the amount is computed. Blank KM is not estimated. Click Total Points / Earned Points / Overall % for the points breakdown.")}
+				${__("Click a number to open Field Visits. Click Expenses to see recorded KM, rate, and how the amount is computed. Blank KM is not estimated. Click Total Points / Earned Points / Activity % for the points breakdown.")}
 			</div>
 			<div class="sme-sum-meta">
 				${__("Visit Date")}: <strong>${fromLabel} – ${toLabel}</strong>
@@ -1198,7 +1198,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 							<th colspan="${activityCols.length}" class="group activity-group">${__("Activity (period)")}</th>
 							<th colspan="${outcomeCols.length}" class="group outcome-group">${__("Outcomes (1 July to date)")}</th>
 							<th colspan="3" class="group">${__("Totals")}</th>
-							<th colspan="6" class="group">${__("KPI Points")}</th>
+							<th colspan="5" class="group">${__("KPI Points")}</th>
 						</tr>
 						<tr>
 							<th class="left freeze-col freeze-0 freeze-pad" aria-hidden="true"></th>
@@ -1385,10 +1385,10 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			else if (kind === "supervisor_list") me.show_supervisor_list();
 			else if (kind === "field_emp_summary") me.show_field_emp_summary();
 			else if (kind === "school_visit_officers") me.show_school_visits_by_officer();
-			else if (kind === "active_school_models") me.show_active_school_models();
 			else if (kind === "active_school_by_staff") me.show_active_schools_by_staff();
 			else if (kind === "total_schools_by_province") me.show_total_schools_by_province();
 			else if (kind === "schools_monthly") me.show_schools_monthly_breakup();
+			else if (kind === "sme_onsite_sessions") me.show_sme_onsite_sessions();
 		});
 
 		$root.on("click.smeSumExpense", "[data-expense-detail]", function (e) {
@@ -1411,6 +1411,102 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			return frappe.tif_customization.drilldown_title(label, count);
 		}
 		return __("{0}: {1}", [label, cint(count || 0)]);
+	}
+
+	show_sme_onsite_sessions() {
+		const data = this.data || {};
+		const sessions = ((data.outcome_fy || {}).workshop_conducted || {}).sessions || [];
+		const esc = (v) => frappe.utils.escape_html(v || "—");
+		const cols = [
+			["date", __("Date")],
+			["sme", __("SME")],
+			["topic", __("Topic")],
+			["school", __("School")],
+			["city", __("City")],
+			["department", __("Department")],
+			["status", __("Status")],
+		];
+
+		const counts = {};
+		sessions.forEach((s) => (counts[s.sme] = (counts[s.sme] || 0) + 1));
+		const summary = Object.entries(counts)
+			.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+			.map(
+				([name, n]) =>
+					`<button class="btn btn-xs btn-default" data-sme="${esc(name)}" style="margin:0 6px 6px 0;">${esc(
+						name
+					)} <strong>${n}</strong></button>`
+			)
+			.join("");
+
+		const body = sessions.length
+			? sessions
+					.map((s) => {
+						const day = esc(frappe.datetime.str_to_user(s.date));
+						const cells = cols
+							.map(([key]) =>
+								key === "date"
+									? `<td style="white-space:nowrap;">${
+											s.url ? `<a href="${esc(s.url)}" target="_blank">${day}</a>` : day
+										}</td>`
+									: `<td>${esc(s[key])}</td>`
+							)
+							.join("");
+						return `<tr data-sme="${esc(s.sme)}">${cells}</tr>`;
+					})
+					.join("")
+			: `<tr><td colspan="${cols.length}" class="text-muted text-center">${__(
+					"No onsite sessions by SMEs in this period"
+				)}</td></tr>`;
+
+		this._pending_card_title = {
+			label: (this._pending_card_title && this._pending_card_title.label) || "",
+			count: sessions.length,
+		};
+		const d = new frappe.ui.Dialog({
+			title: this.card_dialog_title(__("Workshop Conducted through SME (Onsite)"), sessions.length),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "html" }],
+			primary_action_label: __("Close"),
+			primary_action: () => d.hide(),
+			secondary_action_label: __("Export Excel"),
+			secondary_action: () => {
+				if (frappe.tif_customization && frappe.tif_customization.export_rows_excel) {
+					frappe.tif_customization.export_rows_excel(
+						`sme-onsite-sessions-${data.outcome_fy_from}-${data.outcome_fy_to}`,
+						[__("Session"), ...cols.map(([, label]) => label), __("Province")],
+						sessions.map((s) => [s.name, ...cols.map(([key]) => s[key] || ""), s.province || ""])
+					);
+				}
+			},
+		});
+		const $wrap = d.fields_dict.html.$wrapper;
+		$wrap.html(`
+			<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
+				${__("Onsite sessions from the Teacher Training Dashboard where the trainer is an SME or supervisor. Cancelled sessions are excluded.")}
+				<br>${__("Period")}: <strong>${esc(data.outcome_fy_label)}</strong>
+			</p>
+			<div style="margin-bottom:6px;">${summary}</div>
+			<div class="table-responsive" style="max-height:420px;overflow:auto;">
+				<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
+					<thead><tr>${cols.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead>
+					<tbody>${body}</tbody>
+				</table>
+			</div>
+		`);
+		let selected = "";
+		$wrap.on("click", "button[data-sme]", function () {
+			const name = $(this).attr("data-sme");
+			selected = selected === name ? "" : name;
+			$wrap.find("button[data-sme]").each(function () {
+				const on = $(this).attr("data-sme") === selected;
+				$(this).toggleClass("btn-primary", on).toggleClass("btn-default", !on);
+			});
+			$wrap.find("tr[data-sme]").each(function () {
+				$(this).toggle(!selected || $(this).attr("data-sme") === selected);
+			});
+		});
+		d.show();
 	}
 
 	show_total_schools_by_province() {
@@ -1688,131 +1784,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		});
 	}
 
-	show_active_school_models() {
-		this._open_active_school_models_dialog();
-	}
-
-	_open_active_school_models_dialog() {
-		const data = this.data || {};
-		const fy = data.outcome_fy || {};
-		const a = cint((fy.model_school_a || {}).actual);
-		const b = cint((fy.model_school_b || {}).actual);
-		const c = cint((fy.model_school_c || {}).actual);
-		const active = cint((fy.active_schools || {}).actual) || a + b + c;
-		const smeRows = [...(data.rows || [])]
-			.map((r) => {
-				const modelA = cint(r.outcome_model_school_a);
-				const modelB = cint(r.outcome_model_school_b);
-				const modelC = cint(r.outcome_model_school_c);
-				return {
-					name: r.label || r.employee_name || r.user_id || r.employee || "",
-					staff: r.user_id || r.employee_name || r.employee || "",
-					modelA,
-					modelB,
-					modelC,
-					total: modelA + modelB + modelC,
-				};
-			})
-			.filter((r) => r.total > 0)
-			.sort((x, y) => y.total - x.total || String(x.name).localeCompare(String(y.name)));
-		const sumA = smeRows.reduce((s, r) => s + r.modelA, 0);
-		const sumB = smeRows.reduce((s, r) => s + r.modelB, 0);
-		const sumC = smeRows.reduce((s, r) => s + r.modelC, 0);
-		const body = smeRows.length
-			? smeRows
-					.map(
-						(r) => `<tr>
-				<td class="left">${frappe.utils.escape_html(r.name)}</td>
-				<td class="num sme-click" data-visit-metric="model_school_a" data-visit-staff="${frappe.utils.escape_html(
-					r.staff
-				)}" data-outcome-fy="1">${this.fmt(r.modelA)}</td>
-				<td class="num sme-click" data-visit-metric="model_school_b" data-visit-staff="${frappe.utils.escape_html(
-					r.staff
-				)}" data-outcome-fy="1">${this.fmt(r.modelB)}</td>
-				<td class="num sme-click" data-visit-metric="model_school_c" data-visit-staff="${frappe.utils.escape_html(
-					r.staff
-				)}" data-outcome-fy="1">${this.fmt(r.modelC)}</td>
-				<td class="num">${this.fmt(r.total)}</td>
-			</tr>`
-					)
-					.join("")
-			: `<tr><td colspan="5" class="text-muted text-center">${__(
-					"No Model A / B / C schools for SMEs in this period"
-				)}</td></tr>`;
-		const d = new frappe.ui.Dialog({
-			title: this.card_dialog_title(__("Active Schools"), active),
-			size: "extra-large",
-			fields: [{ fieldtype: "HTML", fieldname: "html" }],
-			primary_action_label: __("Close"),
-			primary_action: () => d.hide(),
-		});
-		d.fields_dict.html.$wrapper.html(`
-			<p class="text-muted" style="font-size:12px;margin-bottom:12px;">
-				${__("Active schools with any program running")}:
-				<strong>${this.fmt(active)}</strong>
-				${data.outcome_fy_label ? ` · ${frappe.utils.escape_html(data.outcome_fy_label)}` : ""}
-			</p>
-			<div style="display:flex;flex-wrap:wrap;gap:12px;">
-				<div class="sme-sum-kpi sme-sum-kpi--model-a" data-visit-metric="model_school_a" data-outcome-fy="1" style="min-width:140px;cursor:pointer;">
-					<div class="sme-sum-kpi__label">${__("Model A")}</div>
-					<div class="sme-sum-kpi__value">${this.fmt(a)}</div>
-					<div class="sme-sum-kpi__hint">${__("3 departments")}</div>
-				</div>
-				<div class="sme-sum-kpi sme-sum-kpi--model-b" data-visit-metric="model_school_b" data-outcome-fy="1" style="min-width:140px;cursor:pointer;">
-					<div class="sme-sum-kpi__label">${__("Model B")}</div>
-					<div class="sme-sum-kpi__value">${this.fmt(b)}</div>
-					<div class="sme-sum-kpi__hint">${__("2 departments")}</div>
-				</div>
-				<div class="sme-sum-kpi sme-sum-kpi--model-c" data-visit-metric="model_school_c" data-outcome-fy="1" style="min-width:140px;cursor:pointer;">
-					<div class="sme-sum-kpi__label">${__("Model C")}</div>
-					<div class="sme-sum-kpi__value">${this.fmt(c)}</div>
-					<div class="sme-sum-kpi__hint">${__("Other registered")}</div>
-				</div>
-			</div>
-			<p class="text-muted" style="font-size:11px;margin:14px 0 8px;">
-				${__("SME — Model A / B / C school counts")} · ${__(
-					"Click a count to open school / visit detail."
-				)}
-			</p>
-			<div class="table-responsive" style="max-height:420px;overflow:auto;">
-				<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
-					<thead>
-						<tr>
-							<th>${__("SME")}</th>
-							<th class="text-right">${__("Model A")}</th>
-							<th class="text-right">${__("Model B")}</th>
-							<th class="text-right">${__("Model C")}</th>
-							<th class="text-right">${__("Total")}</th>
-						</tr>
-					</thead>
-					<tbody>${body}</tbody>
-					${
-						smeRows.length
-							? `<tfoot><tr>
-						<th>${__("Total")}</th>
-						<th class="text-right">${this.fmt(sumA)}</th>
-						<th class="text-right">${this.fmt(sumB)}</th>
-						<th class="text-right">${this.fmt(sumC)}</th>
-						<th class="text-right">${this.fmt(sumA + sumB + sumC)}</th>
-					</tr></tfoot>`
-							: ""
-					}
-				</table>
-			</div>
-		`);
-		if (frappe.tif_customization && frappe.tif_customization.bind_clickable_numbers) {
-			frappe.tif_customization.bind_clickable_numbers(d.$wrapper, () => {
-				const f = this.get_filters();
-				return {
-					...f,
-					from_date: data.outcome_fy_from || f.from_date,
-					to_date: data.outcome_fy_to || f.to_date,
-				};
-			});
-		}
-		d.show();
-	}
-
 	show_active_schools_by_staff() {
 		const data = this.data || {};
 		const fyLabel = data.outcome_fy_label || __("1 July to date");
@@ -1829,22 +1800,38 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 				name: r.employee_name || r.user_id || r.employee || "",
 				count: cint(r.outcome_new_schools),
 				staff: r.user_id || r.employee_name || r.employee || "",
+				model_school_a: cint(r.outcome_model_school_a),
+				model_school_b: cint(r.outcome_model_school_b),
+				model_school_c: cint(r.outcome_model_school_c),
 			}))
 			.filter((r) => r.count > 0)
 			.sort((a, b) => b.count - a.count);
 		const staffSum = rows.reduce((s, r) => s + r.count, 0);
+		const models = [
+			["model_school_a", __("Model A")],
+			["model_school_b", __("Model B")],
+			["model_school_c", __("Model C")],
+		];
 		const body = rows.length
 			? rows
 					.map(
 						(r) => `<tr>
 				<td>${frappe.utils.escape_html(r.name)}</td>
-				<td class="num sme-click" data-visit-metric="new_schools" data-visit-staff="${frappe.utils.escape_html(
+				<td class="num text-right sme-click" data-visit-metric="new_schools" data-visit-staff="${frappe.utils.escape_html(
 					r.staff
 				)}" data-outcome-fy="1">${this.fmt(r.count)}</td>
+				${models
+					.map(
+						([key]) =>
+							`<td class="num text-right sme-click" data-sme-kpi="1" data-visit-metric="${key}" data-visit-staff="${frappe.utils.escape_html(
+								r.staff
+							)}" data-outcome-fy="1">${this.fmt(r[key])}</td>`
+					)
+					.join("")}
 			</tr>`
 					)
 					.join("")
-			: `<tr><td colspan="2" class="text-muted text-center">${__("No registered schools in this period")}</td></tr>`;
+			: `<tr><td colspan="5" class="text-muted text-center">${__("No registered schools in this period")}</td></tr>`;
 		const overlap = Math.max(0, staffSum - cardTotal);
 		const overlapNote =
 			staffSum > cardTotal
@@ -1883,15 +1870,23 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			${overlapNote}
 			<div class="table-responsive" style="max-height:420px;overflow:auto;">
 				<table class="table table-bordered table-hover" style="font-size:12px;margin:0;">
-					<thead><tr><th>${__("Field Staff")}</th><th class="text-right">${__("Schools")}</th></tr></thead>
+					<thead><tr><th>${__("Field Staff")}</th><th class="text-right">${__("Schools")}</th>${models
+						.map(([, label]) => `<th class="text-right">${label}</th>`)
+						.join("")}</tr></thead>
 					<tbody>${body}</tbody>
 					<tfoot><tr>
 						<th>${__("Sum of staff column (Excel)")}</th>
 						<th class="text-right">${this.fmt(staffSum)}</th>
+						${models
+							.map(([key]) => `<th class="text-right">${this.fmt(rows.reduce((s, r) => s + r[key], 0))}</th>`)
+							.join("")}
 					</tr>
 					<tr>
 						<th>${__("Unique schools (ERP card)")}</th>
 						<th class="text-right">${this.fmt(cardTotal)}</th>
+						${models
+							.map(([key]) => `<th class="text-right">${this.fmt(((data.outcome_fy || {})[key] || {}).actual)}</th>`)
+							.join("")}
 					</tr></tfoot>
 				</table>
 			</div>
@@ -2820,7 +2815,8 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 				&nbsp;·&nbsp; ${__("Employee Type")}: <strong>${frappe.utils.escape_html(row.employment_type || "—")}</strong>
 				&nbsp;·&nbsp; ${__("Type / Division")}: <strong>${frappe.utils.escape_html(row.division || row.region_label || "—")}</strong>
 				&nbsp;·&nbsp; ${__("Earned")}: <strong>${this.fmt_score(row.earned_points)}</strong>
-				&nbsp;·&nbsp; ${__("Overall %")}: <strong>${this.fmt_pct(row.percentage)}</strong>
+				&nbsp;·&nbsp; ${__("Activity %")}: <strong>${this.fmt_pct(row.percentage)}</strong>
+				&nbsp;·&nbsp; ${__("Outcome %")}: <strong>${this.fmt_pct(row.outcome_pct)}</strong>
 			</p>
 			<p class="text-muted" style="font-size:12px;margin-bottom:10px;">
 				${__("Click a visit card to open documents. Labels match the main report (Marketing → Follow up → Monitoring).")}
@@ -3018,7 +3014,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		const totalPts = flt(src.total_points);
 		const earned = flt(src.earned_points);
 		const pct = flt(src.activity_pct != null ? src.activity_pct : src.percentage);
-		const overallPct = flt(src.overall_pct != null ? src.overall_pct : src.percentage);
 		const title = row
 			? `${__("KPI Points")} — ${row.label || row.employee_name}`
 			: __("KPI Points — Grand Total");
@@ -3073,7 +3068,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			<style>
 				.sme-pts-dialog .modal-body{padding-top:12px}
 				.sme-pts-wrap{font-family:inherit;color:#0f172a}
-				.sme-pts-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+				.sme-pts-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
 				.sme-pts-card{border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;background:#fff}
 				.sme-pts-card--target{border-top:3px solid #2563eb;background:#eff6ff}
 				.sme-pts-card--earned{border-top:3px solid #0f766e;background:#ecfdf5}
@@ -3116,12 +3111,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					<div class="sme-pts-card sme-pts-card--pct">
 						<div class="sme-pts-card__label">${__("Outcome %")}</div>
 						<div class="sme-pts-card__value">${this.fmt_plain(src.outcome_pct)}%</div>
-						<div class="sme-pts-card__hint">${row ? __("Average of yearly outcome targets from 1 July, each capped at 100%") : __("Average of SMEs")}</div>
-					</div>
-					<div class="sme-pts-card sme-pts-card--pct">
-						<div class="sme-pts-card__label">${__("Overall %")}</div>
-						<div class="sme-pts-card__value">${this.fmt_plain(overallPct)}%</div>
-						<div class="sme-pts-card__hint">${row ? this.kpi_weight_label(data) : __("Average of SMEs with a target, excluding former staff with no points")}</div>
+						<div class="sme-pts-card__hint">${row ? __("Average of yearly outcome targets from 1 July, including achievement above 100%") : __("Average of SMEs with a target, excluding former staff with no points")}</div>
 					</div>
 				</div>
 				<p class="sme-pts-note">${__("Green rows earned points. The Visits row counts only Marketing, Follow up and Monitoring visits. A teachers training session held during an M&E visit also earns training points. Click an Actual number to open those Field Visits.")}</p>
@@ -3154,11 +3144,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 		d.show();
 	}
 
-	kpi_weight_label(data) {
-		const w = (data && data.kpi_weights) || { activity: 70, outcome: 30 };
-		return `${flt(w.activity)}% ${__("activity")} + ${flt(w.outcome)}% ${__("outcome")}`;
-	}
-
 	kpi_cells(src) {
 		return [
 			this.points_td(src.working_days, "total", src, this.fmt(src.working_days)),
@@ -3166,7 +3151,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			this.points_td(src.earned_points, "earned", src, this.fmt_score(src.earned_points)),
 			this.points_td(src.activity_pct, "pct", src, this.fmt_pct(src.activity_pct)),
 			this.points_td(src.outcome_pct, "pct", src, this.fmt_pct(src.outcome_pct)),
-			this.points_td(src.percentage, "pct", src, this.fmt_pct(src.percentage)),
 		].join("");
 	}
 
@@ -3176,8 +3160,7 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			[__("Total Points"), __("Working Days × daily target points")],
 			[__("Total Earned Points"), __("Sum of actual activities × points each. Click for the breakdown")],
 			[__("Activity %"), __("Total Earned Points ÷ Total Points × 100")],
-			[__("Outcome %"), __("Average achievement of yearly outcome targets from 1 July, each capped at 100%")],
-			[__("Overall %"), this.kpi_weight_label(data)],
+			[__("Outcome %"), __("Average achievement of yearly outcome targets from 1 July, including achievement above 100%")],
 		]
 			.map(([label, hint]) => `<th ${attrs} title="${frappe.utils.escape_html(hint)}">${label}</th>`)
 			.join("");
@@ -3242,7 +3225,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 			"Total Earned Points",
 			"Activity %",
 			"Outcome %",
-			"Overall %",
 			...extraCols.map((c) => c.label),
 		];
 		const lines = [headers.map((h) => this.csv_header(h)).join(",")];
@@ -3271,7 +3253,6 @@ frappe.tif_customization.SMESummaryReportCopy = class SMESummaryReportCopy {
 					r.earned_points || 0,
 					r.activity_pct || 0,
 					r.outcome_pct || 0,
-					r.percentage || 0,
 					...extraCols.map((c) => c.value(r)),
 				].join(",")
 			);

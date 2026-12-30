@@ -22,7 +22,6 @@ from tif_customization.tif_customization.sme_kpi_calendar import kpi_employee
 from tif_customization.tif_customization.sme_kpi_policy import (
 	collect_actuals,
 	outcome_percent,
-	overall_percent,
 	per_day_points,
 	points_for,
 	region_label,
@@ -370,7 +369,6 @@ def get_report_data(filters=None):
 	achieved = monthly_total
 	percent = (achieved / expected * 100) if expected else 0
 	outcome_pct = outcome_percent(sheet, ytd_actuals)
-	overall_pct = overall_percent(percent, outcome_pct)
 
 	visit_bd = get_visit_type_breakdown(
 		from_date, to_date, staff, submitted_only=submitted_only(), sme_kpi=True, staff_tokens=tokens
@@ -402,10 +400,9 @@ def get_report_data(filters=None):
 		"yearly_total": flt(yearly_total, 2),
 		"expected": flt(expected, 2),
 		"achieved": flt(achieved, 2),
-		"percent": flt(overall_pct, 2),
+		"percent": flt(percent, 2),
 		"activity_pct": flt(percent, 2),
 		"outcome_pct": flt(outcome_pct, 2),
-		"overall_pct": flt(overall_pct, 2),
 		"months": months,
 		"sheets": [
 			{"key": "karachi", "label": region_label("karachi")},
@@ -416,8 +413,9 @@ def get_report_data(filters=None):
 		"visit_total": visit_bd.get("total") or 0,
 		"visit_breakdown": visit_bd.get("breakdown") or [],
 		"footnotes": [
-			_("* Model School A: Affiliated with at least one Program of 3 departments."),
-			_("** Model School B: Affiliated with at least one Program of 2 departments."),
+			_("* Model School A: Newly registered school with at least one Program of 3 departments."),
+			_("** Model School B: Newly registered school with at least one Program of 2 departments."),
+			_("Outcome % = average of (actual ÷ yearly minimum × 100) for each outcome from 1 July. Achievement above the minimum counts above 100%."),
 			_("*** Total expected targets points depends on total no of working days."),
 			_("Visits (first KPI row) counts only Marketing, Follow up and Monitoring visits. Total visits above still counts every Field Visit. Click any Actual Activities number to see those documents."),
 			_("Working days exclude each SME's weekly offs, holidays, approved leave and days outside employment."),

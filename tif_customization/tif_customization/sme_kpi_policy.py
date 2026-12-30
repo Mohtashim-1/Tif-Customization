@@ -12,11 +12,12 @@ REGION_KEYS = ("karachi", "punjab", "urban", "rural")
 POLICY_NOTE = (
 	"Monthly points = actual × Score Points, for rows whose Score Mode is Monthly. "
 	"Yearly rows do not add to monthly points. Yearly points = (Points Shown ÷ Yearly Target) × actual, "
-	"up to the Points Shown for that row. "
+	"including achievement above the Yearly Target. "
 	"The Visits row counts only Marketing, Follow up and Monitoring visits. "
 	"Expected monthly points = working days × Daily Target Points. "
 	"Working days exclude the employee's weekly offs (from the shift Holiday List), holidays, approved leave and days outside employment. "
-	"Overall % = Activity Weight × activity % + Outcome Weight × outcome %. "
+	"Outcome % = average of actual ÷ yearly minimum × 100 for each outcome; achievement above the minimum counts above 100%. "
+	"Activity % and Outcome % are shown separately. "
 	"Head office and other official tasks are ranges on the sheet; Score Points is the number one such activity earns. "
 	"Change any of these values here and refresh the SME reports."
 )
@@ -203,8 +204,6 @@ def default_outcomes():
 
 def default_policy():
 	return {
-		"activity_weight": 70.0,
-		"outcome_weight": 30.0,
 		"count_submitted_only": 1,
 		"regions": [dict(row) for row in DEFAULT_REGIONS],
 		"points": default_points(),
@@ -225,8 +224,6 @@ def get_policy():
 			doc = None
 		if doc and doc.get("points"):
 			policy = {
-				"activity_weight": flt(doc.activity_weight or 70),
-				"outcome_weight": flt(doc.outcome_weight or 30),
 				"count_submitted_only": cint(doc.count_submitted_only),
 				"regions": [
 					{
@@ -314,29 +311,22 @@ def increment_scale():
 	return get_policy()["increments"]
 
 
+def outcome_achievement(actual, target):
+	"""Achievement % of one outcome. Results above the yearly minimum count above 100%."""
+	target = flt(target)
+	return flt(actual) / target * 100.0 if target else 0.0
+
+
 def outcome_percent(region, actuals):
 	pcts = []
 	for cfg in outcome_targets(region):
 		target = flt(cfg.get("target"))
 		if not target:
 			continue
-		actual = flt((actuals or {}).get(cfg.get("key"), 0))
-		pcts.append(min(100.0, actual / target * 100.0))
+		pcts.append(outcome_achievement((actuals or {}).get(cfg.get("key"), 0), target))
 	if not pcts:
 		return 0.0
 	return sum(pcts) / len(pcts)
-
-
-def overall_percent(activity_pct, outcome_pct):
-	activity_weight, outcome_weight = weights()
-	return activity_weight * flt(activity_pct) + outcome_weight * flt(outcome_pct)
-
-
-def weights():
-	policy = get_policy()
-	activity = flt(policy.get("activity_weight") or 70) / 100.0
-	outcome = flt(policy.get("outcome_weight") or 30) / 100.0
-	return activity, outcome
 
 
 def submitted_only():
@@ -366,7 +356,7 @@ def score_row(cfg, actual):
 		if not points:
 			points = flt(cfg.get("score_points"))
 		if yearly_target:
-			return None, min(points, (points / yearly_target) * actual)
+			return None, (points / yearly_target) * actual
 		return None, 0.0
 	return None, None
 
@@ -559,25 +549,14 @@ def averaged_rows(rows):
 	return kept or list(rows)
 
 
-def weights_percent():
-	activity, outcome = weights()
-	return {"activity": flt(activity * 100, 2), "outcome": flt(outcome * 100, 2)}
-
-
 def ensure_settings():
 	"""Create SME KPI Settings and fill policy defaults when the tables are empty."""
 	if not frappe.db.exists("DocType", "SME KPI Settings"):
 		return
 	doc = frappe.get_single("SME KPI Settings")
 	changed = False
-	if not doc.policy_note:
+	if doc.policy_note != POLICY_NOTE:
 		doc.policy_note = POLICY_NOTE
-		changed = True
-	if not doc.activity_weight:
-		doc.activity_weight = 70
-		changed = True
-	if not doc.outcome_weight:
-		doc.outcome_weight = 30
 		changed = True
 	if doc.count_submitted_only is None:
 		doc.count_submitted_only = 1
@@ -654,8 +633,6 @@ def load_policy_defaults():
 	frappe.only_for(("System Manager", "HR Manager"))
 	doc = frappe.get_single("SME KPI Settings")
 	doc.policy_note = POLICY_NOTE
-	doc.activity_weight = 70
-	doc.outcome_weight = 30
 	doc.count_submitted_only = 1
 	doc.set("regions", [])
 	doc.set("points", [])

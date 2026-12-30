@@ -97,7 +97,7 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 					<p class="skd-note mb-0">
 						${__("Leave SME blank to see all Field Officers.")}
 						${__("Working days auto-exclude each SME's weekly offs, gazetted holidays, approved leave and days outside employment (leave blank to auto-calc).")}
-						${__("Overall = 70% activity + 30% outcome. New schools = distinct schools from Field Visits, not School master.")}
+						${__("New schools = distinct schools from Field Visits, not School master.")}
 					</p>
 				</div>
 				<div class="skd-body"></div>
@@ -361,11 +361,6 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 				&nbsp;|&nbsp; ${__("FY")}: <strong>${this.esc(data.fiscal_year_label)}</strong>
 			</p>
 			<div class="skd-kpis">
-				<div class="skd-kpi skd-kpi--overall">
-					<div class="skd-kpi__label">${__("Overall")}</div>
-					<div class="skd-kpi__value">${this.fmt_pct(data.overall_pct)}</div>
-					<div class="skd-kpi__hint">70% ${__("activity")} + 30% ${__("outcome")}</div>
-				</div>
 				<div class="skd-kpi skd-kpi--activity">
 					<div class="skd-kpi__label">${__("Activity")}</div>
 					<div class="skd-kpi__value">${this.fmt_pct(data.activity_pct)}</div>
@@ -424,7 +419,7 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 							<th class="left">${__("Outcome")}</th>
 							<th>${__("Yearly min")}</th>
 							<th>${__("YTD actual")}</th>
-							<th>${__("% (capped 100)")}</th>
+							<th>${__("Achievement %")}</th>
 						</tr>
 					</thead>
 					<tbody>${outcomeRows}</tbody>
@@ -482,10 +477,6 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 									<td class="left skd-green" colspan="2"><strong>${__("Yearly Target Score")}</strong></td>
 									<td class="skd-green">${this.fmt(data.yearly_target_score, 2)}</td>
 								</tr>
-								<tr>
-									<td class="left skd-green" colspan="2"><strong>${__("Achievement %")}</strong> (${__("Overall 70/30")})</td>
-									<td class="skd-green">${this.fmt_pct(data.overall_pct)}</td>
-								</tr>
 							</tbody>
 						</table>
 					</div>
@@ -525,18 +516,8 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 
 	render_increment_table(data) {
 		const scale = data.increment_scale || [];
-		const current = ((data.increment_tier || {}).label || "").toLowerCase();
-		const heads = scale
-			.map((r) => `<th>${this.esc(r.label)}</th>`)
-			.concat(`<th>${__("Achieved")}</th>`)
-			.join("");
-		const cells = scale
-			.map((r) => {
-				const cls = (r.label || "").toLowerCase() === current ? "skd-tier" : "";
-				return `<td class="${cls}">${this.esc(r.increment)}</td>`;
-			})
-			.concat(`<td class="skd-green">${this.esc(data.increment_achieved || "")}</td>`)
-			.join("");
+		const heads = scale.map((r) => `<th>${this.esc(r.label)}</th>`).join("");
+		const cells = scale.map((r) => `<td>${this.esc(r.increment)}</td>`).join("");
 		return `<table class="skd-table">
 			<thead><tr>${heads}</tr></thead>
 			<tbody>
@@ -544,9 +525,8 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 					${cells}
 				</tr>
 				<tr>
-					<td class="left" colspan="${scale.length + 1}">
-						${__("Current Overall")}: <strong>${this.fmt_pct(data.overall_pct)}</strong>
-						— ${__("band")}: <strong>${this.esc((data.increment_tier || {}).label || "")}</strong>
+					<td class="left" colspan="${scale.length || 1}">
+						${__("The achieved band is not calculated because Activity % and Outcome % are shown separately.")}
 					</td>
 				</tr>
 			</tbody>
@@ -556,7 +536,7 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 	render_summary(data) {
 		const rows = (data.rows || [])
 			.map((r) => {
-				return `<tr class="${this.pct_cls(r.overall_pct)}">
+				return `<tr class="${this.pct_cls(r.activity_pct)}">
 					<td class="left skd-click" data-open-staff="${this.esc(r.staff)}">${this.esc(r.staff_label)}</td>
 					<td class="left">${this.esc(r.division || r.sheet_label || "")}</td>
 					<td>${this.fmt(r.working_days)}</td>
@@ -566,7 +546,6 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 					r.new_schools
 				)}</td>
 					<td>${this.fmt_pct(r.outcome_pct)}</td>
-					<td><strong>${this.fmt_pct(r.overall_pct)}</strong></td>
 				</tr>`;
 			})
 			.join("");
@@ -589,10 +568,9 @@ frappe.tif_customization.SmeKpiDetails = class SmeKpiDetails {
 							<th>${__("Activity %")}</th>
 							<th>${__("New schools")}</th>
 							<th>${__("Outcome %")}</th>
-							<th>${__("Overall %")}</th>
 						</tr>
 					</thead>
-					<tbody>${rows || `<tr><td colspan="8" class="text-muted">${__("No Field Officers found.")}</td></tr>`}</tbody>
+					<tbody>${rows || `<tr><td colspan="7" class="text-muted">${__("No Field Officers found.")}</td></tr>`}</tbody>
 				</table>
 			</div>
 			<ul class="skd-note">

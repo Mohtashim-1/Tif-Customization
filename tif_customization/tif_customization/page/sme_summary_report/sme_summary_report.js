@@ -140,7 +140,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 					(Karachi 6, Urban / Punjab 5, Rural 4).
 					<strong>Total Earned Points</strong> = KPI points from Target Base.
 					<strong>Activity %</strong> = earned ÷ total points.
-					<strong>Overall %</strong> = 70% activity + 30% outcome, same as SME KPI Details.
+					<strong>Outcome %</strong> = average achievement of yearly outcome targets from 1 July, including achievement above 100%.
 					<strong>KPI Activities</strong> are the Target Base counts that make up earned points
 					(visits, workshops, Ulama meetings, academic, etc.). Only Marketing, Follow up and Monitoring visits earn visit points.
 					Workshop score uses session count, not participant heads.
@@ -547,7 +547,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 		const t = data.totals || {};
 		const kpiCols = this.kpi_columns(data);
 		const kpiColsMain = this.kpi_columns_without_visits(data);
-		const colCount = 16 + kpiCols.length;
+		const colCount = 15 + kpiCols.length;
 
 		const kpi_tds = (src, staff, cols) =>
 			(cols || kpiColsMain)
@@ -590,7 +590,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 				${__("Total Visits")} = ${__("every Submitted Field Visit")} (${__("Marketing, Meetings, M&E, Training, Academic / Other")}).
 				${__("Draft and Cancelled are excluded.")}.
 				${__("KPI Activities")} = ${__("Target Base counts that earn points")}. ${__("Only Marketing, Follow up and Monitoring visits earn visit points")}.
-				${__("Click a visit number to open Field Visits. Click Total Points / Earned Points / Overall % to see the Target Base breakdown.")}
+				${__("Click a visit number to open Field Visits. Click Total Points / Earned Points / Activity % to see the Target Base breakdown.")}
 			</div>
 			<div class="sme-sum-meta">
 				${__("Visit Date")}: <strong>${fromLabel} – ${toLabel}</strong>
@@ -623,7 +623,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 							<th colspan="2" class="group">${__("Training Sessions")}</th>
 							<th colspan="${kpiColsMain.length}" class="kpi-group">${__("KPI Activities")}</th>
 							<th colspan="3" class="group">${__("Totals")}</th>
-							<th colspan="6" class="group">${__("KPI Points")}</th>
+							<th colspan="5" class="group">${__("KPI Points")}</th>
 						</tr>
 						<tr>
 							<th>${__("Followup & Other Visits")}</th>
@@ -829,7 +829,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 							<th>${__("Type / Division")}</th>
 							<th class="text-right">${__("Grand Total")}</th>
 							<th class="text-right">${__("Earned Points")}</th>
-							<th class="text-right">${__("Overall %")}</th>
+							<th class="text-right">${__("Activity %")}</th>
 						</tr>
 					</thead>
 					<tbody>${body}</tbody>
@@ -937,7 +937,6 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 		const totalPts = flt(src.total_points);
 		const earned = flt(src.earned_points);
 		const pct = flt(src.activity_pct != null ? src.activity_pct : src.percentage);
-		const overallPct = flt(src.overall_pct != null ? src.overall_pct : src.percentage);
 		const title = row
 			? `${__("KPI Points")} — ${row.label || row.employee_name}`
 			: __("KPI Points — Grand Total");
@@ -992,7 +991,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			<style>
 				.sme-pts-dialog .modal-body{padding-top:12px}
 				.sme-pts-wrap{font-family:inherit;color:#0f172a}
-				.sme-pts-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
+				.sme-pts-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
 				.sme-pts-card{border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;background:#fff}
 				.sme-pts-card--target{border-top:3px solid #2563eb;background:#eff6ff}
 				.sme-pts-card--earned{border-top:3px solid #0f766e;background:#ecfdf5}
@@ -1035,12 +1034,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 					<div class="sme-pts-card sme-pts-card--pct">
 						<div class="sme-pts-card__label">${__("Outcome %")}</div>
 						<div class="sme-pts-card__value">${this.fmt_plain(src.outcome_pct)}%</div>
-						<div class="sme-pts-card__hint">${row ? __("Average of yearly outcome targets from 1 July, each capped at 100%") : __("Average of SMEs")}</div>
-					</div>
-					<div class="sme-pts-card sme-pts-card--pct">
-						<div class="sme-pts-card__label">${__("Overall %")}</div>
-						<div class="sme-pts-card__value">${this.fmt_plain(overallPct)}%</div>
-						<div class="sme-pts-card__hint">${row ? this.kpi_weight_label(data) : __("Average of SMEs with a target, excluding former staff with no points")}</div>
+						<div class="sme-pts-card__hint">${row ? __("Average of yearly outcome targets from 1 July, including achievement above 100%") : __("Average of SMEs with a target, excluding former staff with no points")}</div>
 					</div>
 				</div>
 				<p class="sme-pts-note">${__("Green rows earned points. The Visits row counts only Marketing, Follow up and Monitoring visits. A teachers training session held during an M&E visit also earns training points. Click an Actual number to open those Field Visits.")}</p>
@@ -1073,11 +1067,6 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 		d.show();
 	}
 
-	kpi_weight_label(data) {
-		const w = (data && data.kpi_weights) || { activity: 70, outcome: 30 };
-		return `${flt(w.activity)}% ${__("activity")} + ${flt(w.outcome)}% ${__("outcome")}`;
-	}
-
 	kpi_cells(src) {
 		return [
 			this.points_td(src.working_days, "total", src, this.fmt(src.working_days)),
@@ -1085,7 +1074,6 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			this.points_td(src.earned_points, "earned", src, this.fmt_score(src.earned_points)),
 			this.points_td(src.activity_pct, "pct", src, this.fmt_pct(src.activity_pct)),
 			this.points_td(src.outcome_pct, "pct", src, this.fmt_pct(src.outcome_pct)),
-			this.points_td(src.percentage, "pct", src, this.fmt_pct(src.percentage)),
 		].join("");
 	}
 
@@ -1095,8 +1083,7 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			[__("Total Points"), __("Working Days × daily target points")],
 			[__("Total Earned Points"), __("Sum of actual activities × points each. Click for the breakdown")],
 			[__("Activity %"), __("Total Earned Points ÷ Total Points × 100")],
-			[__("Outcome %"), __("Average achievement of yearly outcome targets from 1 July, each capped at 100%")],
-			[__("Overall %"), this.kpi_weight_label(data)],
+			[__("Outcome %"), __("Average achievement of yearly outcome targets from 1 July, including achievement above 100%")],
 		]
 			.map(([label, hint]) => `<th ${attrs} title="${frappe.utils.escape_html(hint)}">${label}</th>`)
 			.join("");
@@ -1147,7 +1134,6 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 			"Total Earned Points",
 			"Activity %",
 			"Outcome %",
-			"Overall %",
 			...extraCols.map((c) => c.label),
 		];
 		const lines = [headers.map((h) => this.csv_header(h)).join(",")];
@@ -1176,7 +1162,6 @@ frappe.tif_customization.SMESummaryReport = class SMESummaryReport {
 					r.earned_points || 0,
 					r.activity_pct || 0,
 					r.outcome_pct || 0,
-					r.percentage || 0,
 					...extraCols.map((c) => c.value(r)),
 				].join(",")
 			);
