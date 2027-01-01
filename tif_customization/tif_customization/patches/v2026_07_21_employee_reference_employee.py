@@ -12,6 +12,7 @@ FIELDS = {
 			"fieldtype": "Link",
 			"options": "Employee",
 			"insert_after": "company",
+			"ignore_user_permissions": 1,
 			"description": "The existing employee who referred this person (leave blank if not a referral).",
 		},
 	]

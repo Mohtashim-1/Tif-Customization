@@ -5,6 +5,10 @@ frappe.ui.form.on("Leave Application", {
 	refresh(frm) {
 		setup_employee_field(frm);
 		autofill_own_employee(frm);
+		fill_employee_details(frm);
+		// Employee fetch runs after the link is set and clears Company when the
+		// Employee record cannot be read. Fill again once that fetch has finished.
+		setTimeout(() => fill_employee_details(frm), 500);
 
 		frm.set_query("custom_substitute_name", () => {
 			const filters = { is_active: 1 };
@@ -37,8 +41,14 @@ frappe.ui.form.on("Leave Application", {
 		}
 	},
 	employee(frm) {
+		fill_employee_details(frm);
 		if (frm.doc.docstatus === 0 && frm.doc.employee) {
 			setTimeout(() => build_allocated_leaves_dashboard(frm), 0);
+		}
+	},
+	before_save(frm) {
+		if (frm.doc.employee && !frm.doc.company) {
+			return fill_employee_details(frm);
 		}
 	},
 	from_date(frm) {
@@ -85,10 +95,40 @@ function autofill_own_employee(frm) {
 		"name",
 		(r) => {
 			if (r && r.name && frm.is_new() && !frm.doc.employee) {
-				frm.set_value("employee", r.name);
+				frm.set_value("employee", r.name).then(() => fill_employee_details(frm));
 			}
 		}
 	);
+}
+
+function fill_employee_details(frm) {
+	if (!frm.doc.employee) {
+		return Promise.resolve();
+	}
+	return frappe
+		.call({
+			method: "tif_customization.tif_customization.doctype.leave_application.leave_application.get_leave_employee_details",
+			args: { employee: frm.doc.employee },
+		})
+		.then((r) => {
+			const details = r.message || {};
+			const updates = {};
+			if (details.company && frm.doc.company !== details.company) {
+				updates.company = details.company;
+			}
+			if (details.department && frm.doc.department !== details.department) {
+				updates.department = details.department;
+			}
+			if (details.employee_name && frm.doc.employee_name !== details.employee_name) {
+				updates.employee_name = details.employee_name;
+			}
+			if (details.designation && frm.doc.custom_designation !== details.designation) {
+				updates.custom_designation = details.designation;
+			}
+			if (Object.keys(updates).length) {
+				return frm.set_value(updates);
+			}
+		});
 }
 
 function snap_leave_display(value) {

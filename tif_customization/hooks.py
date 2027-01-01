@@ -179,6 +179,7 @@ has_permission = {
 	"Field Visit": "tif_customization.tif_customization.field_visit_permissions.has_permission",
 	"Field Officer": "tif_customization.tif_customization.doctype.field_officer.field_officer_permissions.has_permission",
 	"Reporting": "tif_customization.tif_customization.doctype.reporting.reporting.has_permission",
+	"LMS Quiz": "tif_customization.tif_customization.quran_staff_quiz.quiz_has_permission",
 }
 
 # DocType Class
@@ -197,6 +198,9 @@ doc_events = {
 	"File": {
 		"after_insert": "tif_customization.tif_customization.overrides.file_attach_sync.sync_attach_field_from_file",
 	},
+	"LMS Quiz Submission": {
+		"after_insert": "tif_customization.tif_customization.quran_staff_quiz.mark_staff_quiz_progress",
+	},
 	"Workspace": {
 		"validate": "tif_customization.tif_customization.overrides.workspace.sanitize_card_break_links",
 	},
@@ -209,6 +213,7 @@ doc_events = {
         "validate": "tif_customization.tif_customization.doctype.material_request.material_request.get_employee"
     },
     "Leave Application": {
+        "before_validate": "tif_customization.tif_customization.doctype.leave_application.leave_application.set_leave_company",
         "validate": [
             "tif_customization.tif_customization.doctype.leave_application.leave_application.leave_apply_on_probabe_base",
         ],
@@ -296,6 +301,9 @@ override_whitelisted_methods = {
 	"erpnext.selling.doctype.sales_order.sales_order.make_delivery_note": "tif_customization.tif_customization.overrides.sales_order.make_delivery_note",
 	# Mobile FormData sometimes prefixes doctype with CRLF ("\r\nField Visit").
 	"upload_file": "tif_customization.tif_customization.overrides.upload_file.upload_file",
+	"lms.lms.utils.get_lesson": "tif_customization.tif_customization.quran_staff_quiz.get_lesson",
+	"lms.lms.doctype.lms_quiz.lms_quiz.quiz_summary": "tif_customization.tif_customization.quran_staff_quiz.quiz_summary",
+	"lms.lms.doctype.lms_quiz.lms_quiz.check_answer": "tif_customization.tif_customization.quran_staff_quiz.check_answer",
 }
 #
 # each overriding function accepts a `data` argument;

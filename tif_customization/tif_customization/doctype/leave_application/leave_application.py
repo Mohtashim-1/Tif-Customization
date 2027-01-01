@@ -97,6 +97,55 @@ def is_accrual_restricted_employee(employee: str) -> bool:
 	return employment_type in ACCRUAL_EMPLOYMENT_TYPES
 
 
+def _can_use_leave_employee(employee):
+	"""Same staff a user may pick on Leave Application: self, approver team, or HR."""
+	if not employee or not frappe.db.exists("Employee", employee):
+		return False
+	user = frappe.session.user
+	roles = set(frappe.get_roles(user))
+	if user == "Administrator" or roles & {"HR Manager", "HR User", "System Manager"}:
+		return True
+	row = frappe.db.get_value("Employee", employee, ["user_id", "leave_approver"], as_dict=True)
+	return bool(row and (row.user_id == user or row.leave_approver == user))
+
+
+@frappe.whitelist()
+def get_leave_employee_details(employee):
+	"""Return company and related fields even when User Permissions block reading Employee.
+
+	Leave Application copies Company from Employee. Some staff cannot read their own
+	Employee record because reports_to or a reference employee is outside their
+	User Permission, so the form stays blank and Save fails on Company.
+	"""
+	if not _can_use_leave_employee(employee):
+		frappe.throw(frappe._("Not permitted to use this employee on a Leave Application."), frappe.PermissionError)
+	return frappe.db.get_value(
+		"Employee",
+		employee,
+		["company", "designation", "department", "employee_name"],
+		as_dict=True,
+	)
+
+
+def set_leave_company(doc, method=None):
+	if not doc.employee:
+		return
+	details = frappe.db.get_value(
+		"Employee",
+		doc.employee,
+		["company", "department", "employee_name"],
+		as_dict=True,
+	)
+	if not details:
+		return
+	if not doc.company and details.company:
+		doc.company = details.company
+	if not doc.department and details.department:
+		doc.department = details.department
+	if not doc.employee_name and details.employee_name:
+		doc.employee_name = details.employee_name
+
+
 @frappe.whitelist()
 def leave_apply_on_probabe_base(doc, method):
 	# Skip restriction for HR/System Manager roles.
